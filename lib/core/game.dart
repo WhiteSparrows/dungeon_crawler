@@ -1,4 +1,5 @@
 import '../content/achievements.dart';
+import '../content/combat_styles.dart';
 import '../content/crafting.dart';
 import '../content/decor.dart';
 import '../content/evolutions.dart';
@@ -114,7 +115,22 @@ class CastAction extends PlayerAction {
 }
 
 /// Ce qu'un monstre s'apprête à faire si le joueur ne bouge pas (affiché au-dessus de lui).
-enum MonsterIntent { none, melee, prepare, heavy, shoot, reload, explode, heal, flee, sleep, erratic, charge }
+enum MonsterIntent { none, melee, prepare, heavy, shoot, reload, explode, heal, flee, sleep, erratic, charge, area }
+
+/// Défi lancé par le public pendant un combat.
+class Challenge {
+  Challenge(this.kind, this.text, {this.targetId, this.goal = 1, this.base = 0, required this.turnsLeft});
+  final ChallengeKind kind;
+  final String text;
+
+  /// Monstre visé (défis « achever untel »).
+  final int? targetId;
+  final int goal;
+
+  /// Valeur du compteur au lancement (défis à compteur).
+  final int base;
+  int turnsLeft;
+}
 
 /// Évolution proposée au candidat, avec la raison donnée par la production.
 class EvolutionOffer {
@@ -335,6 +351,33 @@ class Game {
   int propsBroken = 0;
   int weaknessHits = 0;
   bool _chargerCrashed = false;
+
+  // Gestes d'armes, attaques de zone et défis du public.
+  int lunges = 0;
+  int skewers = 0;
+  int sweeps3 = 0;
+  int lassos = 0;
+  int wallSmashes = 0;
+  int sceneryHits = 0;
+  int zonesDodged = 0;
+  bool _zoneFriendlyKill = false;
+  int challengesWon = 0;
+  int challengesLost = 0;
+  Challenge? challenge;
+  int _challengeCooldown = 8;
+
+  /// Façon dont le joueur frappe ce tour-ci (pour les défis « achever avec… »).
+  String _finisher = 'melee';
+
+  /// Style de l'arme de contact équipée.
+  WeaponStyle get weaponStyle => styleOf(weapon);
+
+  /// Progression d'un défi à compteur (null pour un défi « achever untel »).
+  int? get challengeProgress {
+    final c = challenge;
+    if (c == null || c.targetId != null) return null;
+    return c.kind == ChallengeKind.combo ? combo : _challengeCounter(c.kind) - c.base;
+  }
 
   /// Enduits d'arme : coups restants.
   int fireCoat = 0;
@@ -596,6 +639,8 @@ class Game {
     if (gameOver || backstage != null || activeFeature != null || pendingEvolution != null) return const [];
     final events = <GameEvent>[];
     final exploredBefore = explored.length;
+    final hpStart = player.hp;
+    _finisher = 'melee';
     _hitThisTurn = false;
     if (player.hasStatus(Status.stun) && action is! DescendAction) {
       // Étourdi : le tour passe sans rien faire.
@@ -624,7 +669,9 @@ class Game {
         if (m != null && m.disguised) {
           _reveal(m, events);
         } else if (m != null) {
-          _attack(player, m, events);
+          _strike(m, dir, events);
+        } else if (_reachMove(dir, events)) {
+          // Fente, allonge ou lasso : géré par le style d'arme.
         } else if (chest != null) {
           _openChest(chest, events);
         } else if (prop != null) {
@@ -703,7 +750,8 @@ class Game {
         _spend(heavyCost);
         events.add(const MessageEvent('COUP LOURD !', MessageKind.good));
         final hpBefore = m.hp;
-        _attack(player, m, events, power: 1.6);
+        _finisher = 'heavy';
+        _strike(m, dir, events, power: 1.6);
         if (m.hp < hpBefore) {
           heavyHits++;
           _questStunt(Stunt.heavy, events);
@@ -819,6 +867,7 @@ class Game {
             return [const MessageEvent('Cible hors de portée ou hors de vue.')];
           }
         }
+        _finisher = 'spell';
         final why = _cast(sp, t, events);
         if (why != null) return [MessageEvent(why)];
         mana -= cost;
@@ -874,6 +923,7 @@ class Game {
     _tickTimer(events);
     _updateFov();
     _announceBoss(events);
+    if (!gameOver) _updateChallenge(hpStart, events);
     _checkLowHp(events);
     _checkAchievements(events);
     if (!gameOver && turn - _lastMaestroTurn >= 40 && rng.chance(0.08)) {
@@ -2367,6 +2417,7 @@ class Game {
       if (v == source || !v.alive || v.disguised || v.pos.chebyshev(center) > 1 || gameOver) continue;
       if (!v.isPlayer && !monsters.contains(v)) continue;
       v.hp -= dmg;
+      if (!v.isPlayer) sceneryHits++;
       events.add(StatusDamageEvent(v.id, v.pos, dmg, Status.burn.index));
       if (v.isPlayer) {
         combo = combo ~/ 2;
@@ -2545,6 +2596,7 @@ class Game {
   }
 
   void _kill(Actor victim, Actor killer, List<GameEvent> events) {
+    _challengeTargetDown(victim, events);
     events.add(DeathEvent(victim.id, victim.pos, victim.sprite, isPlayer: victim.isPlayer));
     monsters.remove(victim);
     kills++;
@@ -2777,6 +2829,15 @@ class Game {
     }
     if (!unlocked.contains('tourist') && explored.containsAll(_floorWalkable)) _unlock('tourist', events);
     if (bestCombo >= 5) _unlock('combo5', events);
+    if (skewers >= 1) _unlock('skewer', events);
+    if (sweeps3 >= 1) _unlock('sweep3', events);
+    if (wallSmashes >= 5) _unlock('wall_smash', events);
+    if (lassos >= 5) _unlock('lasso', events);
+    if (lunges >= 10) _unlock('lunge', events);
+    if (zonesDodged >= 10) _unlock('dodger', events);
+    if (challengesWon >= 1) _unlock('challenge1', events);
+    if (challengesWon >= 10) _unlock('challenge10', events);
+    if (_zoneFriendlyKill) _unlock('friendly_fire', events);
     if (bestCombo >= 10) _unlock('combo10', events);
     if (sneakAttacks >= 1) _unlock('sneaky', events);
     if (sneakAttacks >= 8) _unlock('ninja', events);
@@ -2866,6 +2927,15 @@ class Game {
   void _monsterAct(Actor m, List<GameEvent> events) {
     if (m.hasStatus(Status.stun)) {
       m.chargeDir = null;
+      if (m.zone.isNotEmpty) {
+        m.zone = [];
+        m.zoneCooldown = 2;
+        events.add(MessageEvent('${_cap(_the(m))} est sonné : son attaque de zone tombe à l\'eau.', MessageKind.good));
+      }
+      return;
+    }
+    if (m.zone.isNotEmpty) {
+      _resolveZone(m, events);
       return;
     }
     // Rat-garou : les rongeurs ne s'en prennent plus à vous (sauf si vous les avez blessés).
@@ -2884,6 +2954,8 @@ class Game {
       _randomStep(m, events);
       return;
     }
+    // Les boss annoncent leur zone sans perdre leur action.
+    if (_tryZone(m, sees, events) && !m.isBoss) return;
     if (_tacticalTurn(m, behavior, sees, events)) return;
 
     if (m.pos.isAdjacent4(player.pos)) {
@@ -2908,6 +2980,365 @@ class Game {
       m.pos = next;
     }
     if (m.pos == goal && !sees) m.lastSeenTarget = null;
+  }
+
+  // ================================================================ gestes d'armes
+
+  /// Coup au contact avec le geste propre à l'arme équipée.
+  void _strike(Actor m, Dir dir, List<GameEvent> events, {double power = 1}) {
+    final style = weaponStyle;
+    switch (style) {
+      case WeaponStyle.daggers:
+        _attack(player, m, events, power: power * 0.55);
+        if (m.alive && monsters.contains(m) && !gameOver) _attack(player, m, events, power: power * 0.55);
+      case WeaponStyle.staff:
+        _attack(player, m, events, power: power * 0.85);
+        if (mana < maxMana) mana++;
+      default:
+        _attack(player, m, events, power: power);
+    }
+    if (gameOver) return;
+    switch (style) {
+      case WeaponStyle.spear:
+        final behind = monsterAt(m.pos + dir.delta);
+        if (behind != null && !behind.disguised) {
+          skewers++;
+          events.add(StyleEvent('EMBROCHÉ !', behind.pos));
+          _attack(player, behind, events, power: power * 0.7);
+        }
+      case WeaponStyle.sweep:
+        var hits = 1;
+        for (final side in [Pos(dir.delta.y, dir.delta.x), Pos(-dir.delta.y, -dir.delta.x)]) {
+          final s = monsterAt(m.pos + side);
+          if (s == null || s.disguised || gameOver) continue;
+          hits++;
+          _attack(player, s, events, power: power * 0.6);
+        }
+        if (hits >= 2) events.add(StyleEvent('BALAYAGE x$hits', m.pos));
+        if (hits >= 3) sweeps3++;
+      case WeaponStyle.hammer:
+        if (m.alive && monsters.contains(m) && power > 1) _knock(m, dir, events);
+      case WeaponStyle.axe:
+        if (!m.alive) {
+          final next = monsters
+              .where((o) => o.alive && !o.disguised && o != m && o.pos.isAdjacent4(player.pos))
+              .firstOrNull;
+          if (next != null) {
+            events.add(StyleEvent('ENCHAÎNEMENT !', next.pos));
+            _attack(player, next, events, power: power * 0.8);
+          }
+        }
+      default:
+        break;
+    }
+  }
+
+  /// Marteau : recul d'une case, ou écrasement contre le décor.
+  void _knock(Actor m, Dir dir, List<GameEvent> events) {
+    if (m.isBoss) return;
+    final next = m.pos + dir.delta;
+    if (isFree(next)) {
+      events.add(MoveEvent(m.id, m.pos, next));
+      m.pos = next;
+      m.windup = false;
+      m.chargeDir = null;
+      return;
+    }
+    final dmg = 2 + floor ~/ 3;
+    m.hp -= dmg;
+    wallSmashes++;
+    sceneryHits++;
+    show.addHype(3);
+    events.add(StatusDamageEvent(m.id, m.pos, dmg, Status.stun.index));
+    events.add(StyleEvent('ÉCRASÉ !', m.pos));
+    final other = monsterAt(next);
+    if (other != null && !other.disguised) {
+      other.hp -= dmg;
+      events.add(StatusDamageEvent(other.id, other.pos, dmg, Status.stun.index));
+      if (!other.alive && monsters.contains(other)) _kill(other, player, events);
+    }
+    final prop = propAt(next);
+    if (prop != null) _breakProp(prop, events);
+    if (!m.alive) {
+      if (monsters.contains(m)) _kill(m, player, events);
+    } else {
+      _applyStatus(m, Status.stun, events);
+    }
+  }
+
+  /// Fente (épée), allonge (lance), lasso (fouet) sur un ennemi à 2 cases. Vrai si un geste a eu lieu.
+  bool _reachMove(Dir dir, List<GameEvent> events) {
+    final style = weaponStyle;
+    if (style != WeaponStyle.sword && style != WeaponStyle.spear && style != WeaponStyle.whip) return false;
+    final mid = player.pos + dir.delta;
+    if (!isFree(mid) || trapAt(mid)?.revealed == true) return false;
+    final m = monsterAt(mid + dir.delta);
+    if (m == null || m.disguised || !visible.contains(m.pos)) return false;
+    switch (style) {
+      case WeaponStyle.sword:
+        lunges++;
+        events.add(MoveEvent(player.id, player.pos, mid));
+        player.pos = mid;
+        events.add(StyleEvent('FENTE !', m.pos));
+        _collect(events);
+        _strike(m, dir, events);
+        _checkTrap(events);
+      case WeaponStyle.spear:
+        events.add(StyleEvent('ALLONGE !', m.pos));
+        _strike(m, dir, events);
+      default:
+        lassos++;
+        events.add(StyleEvent('LASSO !', m.pos));
+        if (!m.isBoss) {
+          events.add(MoveEvent(m.id, m.pos, mid));
+          m.pos = mid;
+          m.chargeDir = null;
+        }
+        _attack(player, m, events, power: 0.7);
+    }
+    return true;
+  }
+
+  // ================================================================ attaques de zone
+
+  /// Un monstre à attaque de zone l'annonce (cases marquées). Vrai s'il a agi.
+  bool _tryZone(Actor m, bool sees, List<GameEvent> events) {
+    final ids = monsterZones[m.monster!.id];
+    if (ids == null) return false;
+    if (m.zoneCooldown > 0) {
+      m.zoneCooldown--;
+      return false;
+    }
+    if (!sees || m.pos.chebyshev(player.pos) > 4) return false;
+    if (!m.isBoss && !rng.chance(0.5)) return false;
+    final hurt = m.hpRatio < 0.5;
+    final id = m.isBoss
+        ? ids[(m.zoneCount + (hurt ? 1 : 0)) % ids.length]
+        : ids.first;
+    final z = zoneById(id);
+    final cells = _zoneCells(m, z.shape);
+    if (!cells.contains(player.pos)) return false;
+    m.zone = cells;
+    m.zoneId = id;
+    m.zoneCount++;
+    m.zoneHadPlayer = true;
+    m.windup = false;
+    events.add(MessageEvent(z.announce.replaceAll('{m}', _cap(_the(m))), MessageKind.danger));
+    return true;
+  }
+
+  List<Pos> _zoneCells(Actor m, ZoneShape shape) {
+    final out = <Pos>[];
+    void add(Pos p) {
+      if (level.tiles.inBounds(p) && level.tiles[p] != Tile.wall && !out.contains(p)) out.add(p);
+    }
+
+    switch (shape) {
+      case ZoneShape.cross:
+        for (final d in Dir.all) {
+          var p = m.pos;
+          for (var i = 0; i < 3; i++) {
+            p = p + d.delta;
+            if (!level.tiles.inBounds(p) || level.tiles[p] == Tile.wall) break;
+            add(p);
+          }
+        }
+      case ZoneShape.line:
+        final dx = player.pos.x - m.pos.x;
+        final dy = player.pos.y - m.pos.y;
+        final d = dx.abs() >= dy.abs() ? Pos(dx.sign, 0) : Pos(0, dy.sign);
+        var p = m.pos;
+        for (var i = 0; i < 6; i++) {
+          p = p + d;
+          if (!level.tiles.inBounds(p) || level.tiles[p] == Tile.wall) break;
+          add(p);
+          // Un rayon assez large pour viser un joueur décalé d'une case.
+          if (p.x == player.pos.x || p.y == player.pos.y) add(player.pos);
+        }
+      case ZoneShape.splash:
+        // Bloc 2x2 dont le joueur occupe un coin : deux cases de fuite restent libres.
+        final sx = rng.chance(0.5) ? 1 : -1;
+        final sy = rng.chance(0.5) ? 1 : -1;
+        for (final o in [const Pos(0, 0), Pos(sx, 0), Pos(0, sy), Pos(sx, sy)]) {
+          add(player.pos + o);
+        }
+      case ZoneShape.ring:
+        for (var y = -2; y <= 2; y++) {
+          for (var x = -2; x <= 2; x++) {
+            if (x.abs() == 2 || y.abs() == 2) add(m.pos + Pos(x, y));
+          }
+        }
+      case ZoneShape.checker:
+        final parity = (player.pos.x + player.pos.y).isEven ? 0 : 1;
+        for (var y = -3; y <= 3; y++) {
+          for (var x = -3; x <= 3; x++) {
+            final p = m.pos + Pos(x, y);
+            if ((p.x + p.y) % 2 == parity && p != m.pos) add(p);
+          }
+        }
+    }
+    return out;
+  }
+
+  void _resolveZone(Actor m, List<GameEvent> events) {
+    final z = zoneById(m.zoneId!);
+    final cells = m.zone;
+    m.zone = [];
+    m.zoneCooldown = m.isBoss ? (m.hpRatio < 0.5 ? 4 : 5) : 4;
+    events.add(ZoneEvent(cells, z.color));
+    events.add(MessageEvent(z.hit, MessageKind.danger));
+    var friendly = 0;
+    for (final v in [player, ...monsters]) {
+      if (v == m || !v.alive || v.disguised || !cells.contains(v.pos) || gameOver) continue;
+      if (!v.isPlayer && !monsters.contains(v)) continue;
+      var dmg = (m.atk * z.power * (m.isBoss ? 0.75 : 1)).round() - v.def ~/ 2;
+      if (v.isPlayer && shieldTurns > 0) dmg -= 3;
+      if (dmg < 1) dmg = 1;
+      v.hp -= dmg;
+      events.add(StatusDamageEvent(v.id, v.pos, dmg, (z.status ?? Status.burn).index));
+      if (v.isPlayer) {
+        combo = combo ~/ 2;
+        if (!v.alive) {
+          _playerDown(_the(m), events, killerName: m.name);
+        } else if (z.status != null) {
+          _applyStatus(v, z.status!, events);
+        }
+      } else {
+        friendly++;
+        sceneryHits++;
+        if (!v.alive) {
+          _zoneFriendlyKill = true;
+          _kill(v, player, events);
+        } else if (z.status != null) {
+          _applyStatus(v, z.status!, events);
+        }
+      }
+    }
+    if (gameOver) return;
+    if (!cells.contains(player.pos) && m.zoneHadPlayer) {
+      zonesDodged++;
+      show.addHype(4);
+      events.add(StyleEvent('ESQUIVÉ !', player.pos));
+    }
+    if (friendly > 0) {
+      events.add(MessageEvent('Tir ami ! ${_cap(_the(m))} touche $friendly collègue(s). Le public adore.',
+          MessageKind.good));
+    }
+    m.zoneHadPlayer = false;
+  }
+
+  // ================================================================ défis du public
+
+  int _challengeCounter(ChallengeKind k) => switch (k) {
+        ChallengeKind.rush => kills,
+        ChallengeKind.combo => combo,
+        ChallengeKind.weakness => weaknessHits,
+        ChallengeKind.parry => parries,
+        ChallengeKind.scenery => sceneryHits,
+        ChallengeKind.dodge => zonesDodged,
+        _ => 0,
+      };
+
+  void _updateChallenge(int hpStart, List<GameEvent> events) {
+    final c = challenge;
+    if (c == null) {
+      if (_challengeCooldown > 0) {
+        _challengeCooldown--;
+        return;
+      }
+      _maybeStartChallenge(events);
+      return;
+    }
+    if (c.kind == ChallengeKind.untouched && player.hp < hpStart) {
+      _endChallenge(false, events, why: 'Vous avez été touché.');
+      return;
+    }
+    if (c.targetId != null) {
+      if (!monsters.any((m) => m.id == c.targetId && m.alive)) {
+        _endChallenge(false, events, why: 'La cible a disparu.');
+        return;
+      }
+    } else if (challengeProgress! >= c.goal) {
+      _endChallenge(true, events);
+      return;
+    }
+    c.turnsLeft--;
+    if (c.turnsLeft <= 0) _endChallenge(false, events, why: 'Temps écoulé.');
+  }
+
+  void _maybeStartChallenge(List<GameEvent> events) {
+    final foes = monsters
+        .where((m) =>
+            m.alive && !m.disguised && m.awake && !m.asleep && visible.contains(m.pos) &&
+            m.pos.chebyshev(player.pos) <= 6)
+        .toList();
+    if (foes.isEmpty || !rng.chance(0.3)) return;
+    foes.sort((a, b) => a.pos.chebyshev(player.pos) - b.pos.chebyshev(player.pos));
+    final target = foes.first;
+    final kinds = <ChallengeKind>[
+      ChallengeKind.untouched,
+      ChallengeKind.heavyFinish,
+      ChallengeKind.combo,
+      ChallengeKind.scenery,
+      if (knownSpells.any((id) => spellById(id).targeted)) ChallengeKind.spellFinish,
+      if (foes.length >= 2) ChallengeKind.rush,
+      if (foes.any((m) => m.monster!.weak.isNotEmpty)) ChallengeKind.weakness,
+      if (foes.any((m) => m.monster!.heavy || m.monster!.behavior == Behavior.charger)) ChallengeKind.parry,
+      if (foes.any((m) => monsterZones.containsKey(m.monster!.id))) ChallengeKind.dodge,
+    ];
+    final kind = rng.pick(kinds);
+    final goal = switch (kind) {
+      ChallengeKind.rush => foes.length.clamp(2, 3),
+      ChallengeKind.combo => 4,
+      _ => 1,
+    };
+    final targeted =
+        kind == ChallengeKind.untouched || kind == ChallengeKind.heavyFinish || kind == ChallengeKind.spellFinish;
+    final text = rng
+        .pick(challengeTexts[kind]!)
+        .replaceAll('{m}', _the(target))
+        .replaceAll('{n}', '$goal');
+    challenge = Challenge(kind, text,
+        targetId: targeted ? target.id : null,
+        goal: goal,
+        base: kind == ChallengeKind.combo ? 0 : _challengeCounter(kind),
+        turnsLeft: kind == ChallengeKind.rush ? 14 : 18);
+    events.add(ChallengeEvent(text, ChallengeState.started));
+    events.add(MessageEvent('DÉFI DU PUBLIC : $text', MessageKind.maestro));
+  }
+
+  /// La cible d'un défi « achever untel » tombe : réussi si la manière est la bonne.
+  void _challengeTargetDown(Actor victim, List<GameEvent> events) {
+    final c = challenge;
+    if (c == null || c.targetId != victim.id) return;
+    final ok = switch (c.kind) {
+      ChallengeKind.heavyFinish => _finisher == 'heavy',
+      ChallengeKind.spellFinish => _finisher == 'spell',
+      _ => true,
+    };
+    _endChallenge(ok, events, why: ok ? null : 'Pas de la bonne manière.');
+  }
+
+  void _endChallenge(bool won, List<GameEvent> events, {String? why}) {
+    final c = challenge!;
+    challenge = null;
+    _challengeCooldown = 15;
+    if (won) {
+      challengesWon++;
+      final g = 8 + floor * 3;
+      gold += g;
+      show.addHype(10);
+      events.add(ChallengeEvent(c.text, ChallengeState.won));
+      events.add(MessageEvent('DÉFI RÉUSSI ! +$g or. Le public est debout.', MessageKind.good));
+      if (challengesWon % 3 == 0) {
+        _gainBox(challengesWon % 9 == 0 ? BoxTier.or : BoxTier.argent, 'Défis du public', events);
+      }
+    } else {
+      challengesLost++;
+      show.addHype(-3);
+      events.add(ChallengeEvent(c.text, ChallengeState.lost));
+      events.add(MessageEvent('Défi raté${why == null ? '' : ' : $why'} Le public soupire.'));
+    }
   }
 
   /// Charge d'un fonceur : il file tout droit jusqu'au joueur… ou jusqu'au mur.
@@ -2946,6 +3377,7 @@ class Game {
         events.add(StatusDamageEvent(m.id, m.pos, dmg, Status.stun.index));
         events.add(MessageEvent('${_cap(_the(m))} fonce dans le décor. BOUM. Il voit des étoiles.', MessageKind.good));
         _chargerCrashed = true;
+        sceneryHits++;
         show.addHype(5);
         if (other != null) {
           other.hp -= dmg;
@@ -3247,6 +3679,7 @@ class Game {
         if (prop != null) _breakProp(prop, events);
         m.hp -= dmg;
         events.add(StatusDamageEvent(m.id, m.pos, dmg, Status.stun.index));
+        sceneryHits++;
         if (other != null) {
           other.hp -= dmg;
           events.add(StatusDamageEvent(other.id, other.pos, dmg, Status.stun.index));
@@ -3331,6 +3764,7 @@ class Game {
     if (!m.awake) return MonsterIntent.none;
     if (m.hasStatus(Status.stun)) return MonsterIntent.sleep;
     if (m.chargeDir != null) return MonsterIntent.charge;
+    if (m.zone.isNotEmpty) return MonsterIntent.area;
     final def = m.monster!;
     final dist = m.pos.chebyshev(player.pos);
     final adjacent = m.pos.isAdjacent4(player.pos);
@@ -3404,6 +3838,7 @@ class Game {
     if (!victims.contains(player)) _unlock('defused', events);
     for (final v in victims) {
       v.hp -= dmg;
+      if (!v.isPlayer) sceneryHits++;
       events.add(StatusDamageEvent(v.id, v.pos, dmg, Status.burn.index));
       if (v.alive) continue;
       if (v.isPlayer) {
@@ -3686,7 +4121,7 @@ class Game {
 
   /// Version du format de sauvegarde. À incrémenter dès que le moteur change de façon
   /// à rendre un ancien journal impossible à rejouer à l'identique.
-  static const saveVersion = 8;
+  static const saveVersion = 9;
 
   static String _encode(PlayerAction a) => switch (a) {
         MoveAction(:final dir) => 'm${dir.index}',

@@ -97,6 +97,18 @@ Result playOne(int seed, RunSetup setup) {
         continue;
       }
     }
+    // Esquiver une attaque de zone annoncée.
+    final danger = {for (final m in g.monsters) ...m.zone};
+    if (danger.contains(g.player.pos)) {
+      final out = Dir.all.where((d) {
+        final p = g.player.pos + d.delta;
+        return g.isFree(p) && !danger.contains(p);
+      }).firstOrNull;
+      if (out != null) {
+        g.act(MoveAction(out));
+        continue;
+      }
+    }
     final adj = g.monsters.where((m) => m.pos.isAdjacent4(g.player.pos) && !m.disguised).toList();
     // Parer un coup lourd annoncé.
     if (adj.any((m) => g.intentOf(m) == MonsterIntent.heavy) && g.stamina >= g.parryCost) {

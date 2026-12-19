@@ -81,6 +81,13 @@ class Actor {
   Dir? chargeDir;
   int chargeCooldown = 0;
 
+  /// Attaque de zone annoncée : cases qui seront frappées au prochain tour du monstre.
+  List<Pos> zone = [];
+  String? zoneId;
+  int zoneCooldown = 0;
+  int zoneCount = 0;
+  bool zoneHadPlayer = false;
+
   /// Maudit (sort) : prend 50 % de dégâts en plus pendant ces tours.
   int cursed = 0;
 

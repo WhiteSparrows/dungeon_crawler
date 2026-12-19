@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../content/combat_styles.dart';
 import '../../content/crafting.dart';
 import '../../content/spells.dart';
 import '../../content/items.dart';
@@ -669,6 +670,13 @@ class _InventorySheetState extends State<InventorySheet> {
               height: 1.35,
             ),
           ),
+          if (d.kind == ItemKind.weapon) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Geste ${styleOf(d).label.toUpperCase()} : ${styleOf(d).desc}',
+              style: const TextStyle(color: Color(0xFF7FE0FF), fontSize: 12),
+            ),
+          ],
           if (d.equippable && !equipped) ...[
             const SizedBox(height: 6),
             Text(

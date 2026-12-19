@@ -286,6 +286,25 @@ const achievementDefs = <AchievementDef>[
       "Vous êtes un panneau. Littéralement. Les sponsors louent votre dos à la semaine.", gold: 30),
   AchievementDef('evo_vampire', 'Stage non rémunéré', 'Devenir Vampire stagiaire.', null,
       "Nourri, logé dans un cercueil, payé en expérience. Comme tous les stages.", gold: 30),
+  // Gestes d'armes, attaques de zone, défis du public
+  AchievementDef('skewer', 'Brochette party', 'Embrocher deux ennemis d\'un coup de lance.', null,
+      "Deux pour le prix d'un. Le sponsor barbecue a pleuré de joie.", gold: 35),
+  AchievementDef('sweep3', 'Coup de balai', 'Toucher trois ennemis d\'un seul balayage.', BoxTier.argent,
+      "Le service de nettoyage vous propose un CDI. Vous refusez : vous avez une carrière."),
+  AchievementDef('wall_smash', 'Démolisseur de cloisons', 'Écraser 5 ennemis contre le décor au marteau.', null,
+      "Les murs du donjon portent désormais la forme exacte de plusieurs monstres.", gold: 40),
+  AchievementDef('lasso', 'Cow-boy du couloir', 'Attraper 5 ennemis au lasso.', null,
+      "Yiiihaaa. Le poulet en caoutchouc n'avait jamais servi à ça. Il ne s'en remettra pas.", gold: 40),
+  AchievementDef('lunge', 'Escrimeur de supérette', 'Réussir 10 fentes à l\'épée.', null,
+      "En garde ! Prêt ? Fente ! Le public a appris trois mots de vocabulaire.", gold: 40),
+  AchievementDef('dodger', 'Danseuse étoile', 'Esquiver 10 attaques de zone annoncées.', BoxTier.argent,
+      "Pas chassé, pas chassé, demi-tour. Les cases rouges vous ratent avec une régularité vexante."),
+  AchievementDef('challenge1', 'Le public a parlé', 'Réussir un défi du public.', null,
+      "Le public lance un défi, vous le relevez. C'est presque de la démocratie participative.", gold: 25),
+  AchievementDef('challenge10', 'Chouchou du public', 'Réussir 10 défis du public.', BoxTier.or,
+      "Les spectateurs inventent des défis juste pour vous voir les réussir. C'est beau. C'est malsain."),
+  AchievementDef('friendly_fire', 'Dommages collatéraux', 'Laisser une attaque de zone tuer un monstre.', null,
+      "Il visait vous. Il a eu son collègue. Le département RH ouvre une enquête.", gold: 30, secret: true),
 ];
 
 AchievementDef achievementById(String id) => achievementDefs.firstWhere((a) => a.id == id);

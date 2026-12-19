@@ -90,6 +90,35 @@ couper les conseils ou les revoir depuis le début.
 - **Objets cassables** : caisses et poubelles (bric-à-brac, or, objets) et **barils explosifs** qui
   explosent en chaîne. On peut tirer ou lancer dessus.
 
+## Gestes d'armes
+
+Chaque arme de contact a un geste propre (affiché dans sa fiche, onglet SAC) :
+
+| Style | Armes (exemples) | Geste |
+|---|---|---|
+| Épée | épée de cosplay, baguette rassise | FENTE : avancer vers un ennemi à 2 cases = un pas + un coup |
+| Lance | lance de parade, parapluie-hallebarde | ALLONGE : frappe à 2 cases, embroche celui de derrière |
+| Balayage | serpillière, guitare | touche aussi les deux côtés de la cible |
+| Dagues | couteau à beurre, agrafeuse, taser | deux coups à 55 % |
+| Marteau | poêle, clavier, trophée | coup lourd : recul, ou écrasement contre le décor |
+| Fouet | micro, poulet en caoutchouc | LASSO : tire un ennemi à 2 cases contre vous |
+| Hache | machette, hache de bûcheron | achever un ennemi = coup gratuit sur un voisin |
+| Bâton | bâton de stagiaire, sceptre | chaque coup rend 1 mana |
+
+## Attaques de zone annoncées
+
+Certains monstres (tampon géant, imprimante, cyclope, clown, parfumeuse…) et tous les boss marquent des cases
+au sol (« ## » au-dessus d'eux) : au tour suivant, tout ce qui s'y trouve est frappé, monstres compris (tir
+ami). Il faut bouger : croix, ligne, bloc 2x2, anneau ou damier, chaque forme a sa case de fuite. Les boss
+enchaînent plusieurs motifs, plus vite quand ils sont blessés. Assommer le monstre annule son attaque.
+
+## Défis du public
+
+En combat, le public lance parfois un défi (bandeau doré, avec le temps restant) : éliminer un monstre sans
+être touché, l'achever d'un coup lourd ou d'un sort, enchaîner les éliminations, faire un combo, toucher un
+point faible, parer, envoyer un monstre dans le décor, esquiver une zone… Réussi : or et hype, et une loot box
+tous les trois défis ; raté : le public soupire.
+
 ## Mana et sorts
 
 Barre de mana sous l'endurance (6 de base, plus avec la Magie, l'équipement et certaines évolutions), qui

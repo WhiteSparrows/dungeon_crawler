@@ -393,6 +393,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
                 _ShowBar(c: c, onTap: _openRegie),
                 if (c.game.floorMod != null) _ModBanner(mod: c.game.floorMod!),
                 if (c.game.questLine != null) _QuestBanner(text: c.game.questLine!),
+                if (c.game.challenge != null) _ChallengeBanner(game: c.game),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, box) => Stack(
@@ -804,6 +805,40 @@ class _ModBanner extends StatelessWidget {
         style: const TextStyle(fontSize: 12),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+class _ChallengeBanner extends StatelessWidget {
+  const _ChallengeBanner({required this.game});
+
+  final Game game;
+
+  @override
+  Widget build(BuildContext context) {
+    final ch = game.challenge!;
+    final prog = game.challengeProgress;
+    final tail = prog == null ? '' : '  ${prog.clamp(0, ch.goal)}/${ch.goal}';
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFF2E2410),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Row(
+        children: [
+          const Icon(Icons.campaign, size: 14, color: Color(0xFFFFD84D)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${ch.text}$tail',
+              style: const TextStyle(fontSize: 12, color: Palette.text),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text('${ch.turnsLeft}T', style: pixel(7, color: ch.turnsLeft <= 4 ? const Color(0xFFFF7A7A) : const Color(0xFFFFD84D))),
+        ],
       ),
     );
   }

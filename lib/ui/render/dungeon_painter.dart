@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../content/features.dart';
+import '../../content/combat_styles.dart';
 import '../../content/monsters.dart';
 import '../../content/pixel_art.dart';
 import '../../content/sprites.dart';
@@ -207,6 +208,24 @@ class DungeonPainter extends CustomPainter {
         canvas.drawRect(cam.toScreen(q.x.toDouble(), q.y.toDouble()) & Size(ts, ts),
             Paint()..color = Color.fromRGBO(255, 60, 40, pulse));
         q = q + dir.delta;
+      }
+    }
+
+    // --- Attaques de zone annoncées : cases qui vont être frappées
+    for (final m in g.monsters) {
+      if (m.zone.isEmpty || m.zoneId == null) continue;
+      final col = Color(zoneById(m.zoneId!).color);
+      final pulse = 0.22 + 0.14 * math.sin(c.nowMs / 110);
+      for (final q in m.zone) {
+        if (!g.visible.contains(q)) continue;
+        final r = cam.toScreen(q.x.toDouble(), q.y.toDouble()) & Size(ts, ts);
+        canvas.drawRect(r, Paint()..color = col.withValues(alpha: pulse));
+        canvas.drawRect(
+            r.deflate(ts * 0.08),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = ts * 0.06
+              ..color = col.withValues(alpha: 0.85));
       }
     }
 
@@ -451,6 +470,7 @@ class DungeonPainter extends CustomPainter {
       MonsterIntent.sleep => ('z', const Color(0xFF8090FF)),
       MonsterIntent.erratic => ('?', const Color(0xFFC77DFF)),
       MonsterIntent.charge => ('>>', const Color(0xFFFF6030)),
+      MonsterIntent.area => ('##', const Color(0xFFFF9F40)),
       MonsterIntent.none => ('', const Color(0x00000000)),
     };
     if (glyph.isEmpty) return;

@@ -628,6 +628,21 @@ class GameController extends ChangeNotifier {
           floaters.add(Floater(weak ? 'FAIBLE !' : 'RESISTE', e.pos.x.toDouble(), e.pos.y.toDouble() - 0.7,
               weak ? const Color(0xFFFFB020) : const Color(0xFF9AA0B0), nowMs,
               big: weak));
+        case StyleEvent(:final label, :final pos):
+          floaters.add(Floater(label, pos.x.toDouble(), pos.y.toDouble() - 0.8, const Color(0xFF7FE0FF), nowMs,
+              big: true));
+        case ChallengeEvent(:final state):
+          final p = game.player.pos;
+          final (String t, Color col) = switch (state) {
+            ChallengeState.started => ('DEFI !', const Color(0xFFFFD84D)),
+            ChallengeState.won => ('DEFI REUSSI !', const Color(0xFF8BE58B)),
+            ChallengeState.lost => ('DEFI RATE', const Color(0xFF9AA0B0)),
+          };
+          floaters.add(Floater(t, p.x.toDouble(), p.y.toDouble() - 1.1, col, nowMs, big: true));
+          if (state == ChallengeState.won) _buzz(HapticFeedback.mediumImpact);
+        case ZoneEvent():
+          _shakeStartMs = nowMs;
+          _buzz(HapticFeedback.mediumImpact);
         case ComboEvent(:final count):
           final p = game.player.pos;
           floaters.add(Floater('COMBO x$count', p.x.toDouble(), p.y.toDouble() - 0.9,
@@ -706,6 +721,13 @@ class GameController extends ChangeNotifier {
           fx.confetti(px, py, now);
         case WeaknessEvent(:final pos, :final weak):
           if (weak) fx.sparkle(pos.x.toDouble(), pos.y.toDouble(), now);
+        case ZoneEvent(:final cells, :final color):
+          for (final q in cells) {
+            fx.burst(q.x.toDouble(), q.y.toDouble(), now,
+                colors: [Color(color), const Color(0xFFFFFFFF)], n: 3, speed: 1.4, life: 420, upward: 0.8);
+          }
+        case ChallengeEvent(:final state):
+          if (state == ChallengeState.won) fx.confetti(px, py, now);
         default:
           break;
       }
@@ -768,6 +790,16 @@ class GameController extends ChangeNotifier {
           p(Sfx.levelup);
         case ComboEvent(:final count):
           if (count >= 5) p(Sfx.applause);
+        case ChallengeEvent(:final state):
+          p(switch (state) {
+            ChallengeState.started => Sfx.boss,
+            ChallengeState.won => Sfx.applause,
+            ChallengeState.lost => Sfx.click,
+          });
+        case ZoneEvent():
+          p(Sfx.trap);
+        case StyleEvent():
+          p(Sfx.crit);
         default:
           break;
       }

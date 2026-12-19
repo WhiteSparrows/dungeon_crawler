@@ -246,3 +246,26 @@ class MessageEvent extends GameEvent {
   final String text;
   final MessageKind kind;
 }
+
+/// Une attaque de zone annoncée s'abat sur [cells].
+class ZoneEvent extends GameEvent {
+  const ZoneEvent(this.cells, this.color);
+  final List<Pos> cells;
+  final int color;
+}
+
+enum ChallengeState { started, won, lost }
+
+/// Défi du public : lancé, réussi ou raté.
+class ChallengeEvent extends GameEvent {
+  const ChallengeEvent(this.text, this.state);
+  final String text;
+  final ChallengeState state;
+}
+
+/// Geste d'arme spécial (fente, allonge, lasso, balayage, écrasement…).
+class StyleEvent extends GameEvent {
+  const StyleEvent(this.label, this.pos);
+  final String label;
+  final Pos pos;
+}
