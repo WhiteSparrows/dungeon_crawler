@@ -41,6 +41,10 @@ class Show {
   bool showman = false;
   bool sponsorFriend = false;
 
+  /// Évolutions : la Star gagne plus de hype, l'Homme-sandwich remplit les sponsors plus vite.
+  double hypeMult = 1;
+  double sponsorMult = 1;
+
   int combo = 0;
   int _lastKillTurn = -100;
   int _boredTurns = 0;
@@ -54,11 +58,11 @@ class Show {
         _ => HypeTier.viral,
       };
 
-  void addHype(double v) => hype = (hype + v).clamp(0, 100);
+  void addHype(double v) => hype = (hype + (v > 0 ? v * hypeMult : v)).clamp(0, 100);
 
   /// Fait plaisir aux sponsors qui aiment [taste] (amplifié par la hype).
   void please(Taste taste, double amount) {
-    final factor = (0.5 + hype / 100) * (sponsorFriend ? 1.3 : 1);
+    final factor = (0.5 + hype / 100) * (sponsorFriend ? 1.3 : 1) * sponsorMult;
     for (final s in sponsors) {
       if (s.def.taste == taste) s.satisfaction += amount * factor;
     }

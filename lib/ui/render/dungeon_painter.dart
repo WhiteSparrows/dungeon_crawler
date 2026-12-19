@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../content/features.dart';
+import '../../content/monsters.dart';
+import '../../content/pixel_art.dart';
 import '../../content/sprites.dart';
 import '../../core/entities.dart';
 import '../../core/events.dart';
@@ -72,10 +74,7 @@ class DungeonPainter extends CustomPainter {
     final halfH = (size.height / ts / 2).ceil() + 1;
     final cx = cam.centerX.round(), cy = cam.centerY.round();
 
-    final theme = g.theme;
-    final floorSet = theme.floorSet;
-    final floorTint = Color(theme.floorTint);
-    final wallTint = Color(theme.wallTint);
+    final zone = g.level.zone;
     final dim = Paint()..color = const Color(0x99000000);
 
     // --- Décor
@@ -88,9 +87,18 @@ class DungeonPainter extends CustomPainter {
         final h = _hash(x, y, g.floor);
         if (tile == Tile.wall) {
           if (!_touchesFloor(p)) continue;
-          atlas.draw(canvas, Sprites.wallVariants[h % Sprites.wallVariants.length], dst, tint: wallTint);
+          // Mur « face » (sol en dessous) ou mur plein, avec un peu de variation.
+          final below = Pos(x, y + 1);
+          final face = g.level.tiles.inBounds(below) && g.level.tiles[below] != Tile.wall;
+          atlas.draw(canvas, Px.wallTile(zone, face ? 0 : (h % 5 == 0 ? 0 : 1)), dst);
+        } else if (tile == Tile.water) {
+          final above = Pos(x, y - 1);
+          final edge = g.level.tiles.inBounds(above) && g.level.tiles[above] != Tile.water;
+          atlas.draw(canvas, edge ? Px.waterEdge : Px.water, dst);
         } else {
-          atlas.draw(canvas, floorSet[h % floorSet.length], dst, tint: floorTint);
+          atlas.draw(canvas, Px.floorTile(zone, g.level.floorVariant[p]), dst);
+          final deco = g.level.decor[p];
+          if (deco != null) atlas.draw(canvas, deco, dst);
           if (tile == Tile.stairsDown) atlas.draw(canvas, Sprites.stairsDown, dst);
         }
         if (!g.visible.contains(p)) canvas.drawRect(dst, dim);
@@ -101,15 +109,16 @@ class DungeonPainter extends CustomPainter {
     for (final it in g.floorItems) {
       if (!g.explored.contains(it.pos)) continue;
       final dst = cam.toScreen(it.pos.x.toDouble(), it.pos.y.toDouble()) & Size(ts, ts);
-      final sprite = it.item == null ? Sprites.coin : g.spriteOf(it.item!);
+      final comp = it.component;
+      final sprite = comp != null ? comp.sprite : (it.item == null ? Sprites.coin : g.spriteOf(it.item!));
       final seen = g.visible.contains(it.pos);
       if (it.item != null && seen) {
         // Halo de la couleur de rareté.
         canvas.drawCircle(dst.center, ts * 0.32,
             Paint()..color = Color(it.item!.rarity.color).withValues(alpha: 0.22));
       }
-      final itemTint = it.item == null ? null : g.tintOf(it.item!);
-      atlas.draw(canvas, sprite, dst.deflate(ts * 0.12),
+      final itemTint = comp != null ? comp.tint : (it.item == null ? null : g.tintOf(it.item!));
+      atlas.draw(canvas, sprite, dst.deflate(ts * (comp != null ? 0.2 : 0.12)),
           opacity: seen ? 1 : 0.45, tint: itemTint == null ? null : Color(itemTint));
     }
 
@@ -122,6 +131,13 @@ class DungeonPainter extends CustomPainter {
 
     for (final ch in g.chests) {
       drawChest(ch.pos, Sprites.chest);
+    }
+    // --- Décor cassable
+    for (final pr in g.props) {
+      if (!g.explored.contains(pr.pos)) continue;
+      final dst = cam.toScreen(pr.pos.x.toDouble(), pr.pos.y.toDouble()) & Size(ts, ts);
+      atlas.draw(canvas, pr.kind.sprite, dst, opacity: g.visible.contains(pr.pos) ? 1 : 0.45);
+      if (c.canTargetProp(pr)) _drawReticle(canvas, cam, pr.pos);
     }
     // --- Lieux interactifs
     for (final f in g.features) {
@@ -181,6 +197,19 @@ class DungeonPainter extends CustomPainter {
       }
     }
 
+    // --- Trajectoire des charges annoncées
+    for (final m in g.monsters) {
+      final dir = m.chargeDir;
+      if (dir == null || !g.visible.contains(m.pos)) continue;
+      var q = m.pos + dir.delta;
+      final pulse = 0.18 + 0.12 * math.sin(c.nowMs / 120);
+      for (var i = 0; i < 6 && g.level.walkable(q) && g.propAt(q) == null; i++) {
+        canvas.drawRect(cam.toScreen(q.x.toDouble(), q.y.toDouble()) & Size(ts, ts),
+            Paint()..color = Color.fromRGBO(255, 60, 40, pulse));
+        q = q + dir.delta;
+      }
+    }
+
     // --- Monstres puis joueur
     for (final m in g.monsters) {
       if (!g.visible.contains(m.pos) || m.disguised) continue;
@@ -195,15 +224,54 @@ class DungeonPainter extends CustomPainter {
       _drawActor(canvas, cam, g.player, t);
     }
 
-    // --- Projectiles des tireurs
+    // --- Projectiles des tireurs et sorts
     if (t < 1) {
+      final spellTargets = {for (final e in c.turnEvents) if (e is SpellEvent) e.to};
       for (final e in c.turnEvents) {
         if (e is! AttackEvent || !e.ranged) continue;
+        if (e.attackerId == g.player.id && spellTargets.contains(e.to)) continue;
         final k = easeMove(t);
         final x = e.from.x + (e.to.x - e.from.x) * k, y = e.from.y + (e.to.y - e.from.y) * k;
         final center = cam.toScreen(x, y) + Offset(ts / 2, ts / 2);
         canvas.drawCircle(center, ts * 0.12, Paint()..color = const Color(0xFF000000));
         canvas.drawCircle(center, ts * 0.09, Paint()..color = const Color(0xFFFFE070));
+      }
+      for (final e in c.turnEvents) {
+        if (e is! SpellEvent) continue;
+        final color = Color(e.color);
+        if (e.from == e.to) {
+          // Sort sur soi : onde qui s'élargit.
+          final center = cam.toScreen(e.to.x.toDouble(), e.to.y.toDouble()) + Offset(ts / 2, ts / 2);
+          canvas.drawCircle(
+              center,
+              ts * (0.3 + t * 1.2),
+              Paint()
+                ..color = color.withValues(alpha: 1 - t)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = ts * 0.1);
+          continue;
+        }
+        final k = easeMove(t);
+        final a = cam.toScreen(e.from.x.toDouble(), e.from.y.toDouble()) + Offset(ts / 2, ts / 2);
+        final b = cam.toScreen(e.to.x.toDouble(), e.to.y.toDouble()) + Offset(ts / 2, ts / 2);
+        if (e.spellId == 'lightning' || e.spellId == 'thunder') {
+          // Éclair : ligne brisée qui clignote.
+          final paint = Paint()
+            ..color = color.withValues(alpha: 1 - t)
+            ..strokeWidth = ts * 0.08;
+          var prev = a;
+          for (var i = 1; i <= 5; i++) {
+            final f = i / 5;
+            final jitter = i == 5 ? Offset.zero : Offset(math.sin(c.nowMs / 30 + i * 7) * ts * 0.2, math.cos(i * 3.0) * ts * 0.2);
+            final pt = Offset.lerp(a, b, f)! + jitter;
+            canvas.drawLine(prev, pt, paint);
+            prev = pt;
+          }
+          continue;
+        }
+        final center = Offset.lerp(a, b, k)!;
+        canvas.drawCircle(center, ts * 0.2, Paint()..color = color.withValues(alpha: 0.35));
+        canvas.drawCircle(center, ts * 0.12, Paint()..color = color);
       }
     }
 
@@ -312,11 +380,33 @@ class DungeonPainter extends CustomPainter {
       // Aura rouge pendant la rage.
       canvas.drawCircle(dst.center, ts * 0.45, Paint()..color = const Color(0x55FF2020));
     }
+    if (a.isPlayer && c.game.shieldTurns > 0) {
+      canvas.drawCircle(
+          dst.center,
+          ts * 0.52,
+          Paint()
+            ..color = const Color(0x99C0CBDC)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = ts * 0.06);
+    }
+    final champ = a.champion;
+    if (champ != null) {
+      // Champion : un peu plus gros, aura pulsée de la couleur de son affixe.
+      final grow = ts * (champ == Champion.giant ? 0.35 : 0.15);
+      dst = Rect.fromLTWH(dst.left - grow / 2, dst.top - grow, dst.width + grow, dst.height + grow);
+      final pulse = 0.25 + 0.15 * math.sin(c.nowMs / 200 + a.id);
+      canvas.drawCircle(dst.center, ts * 0.55, Paint()..color = Color(champ.color).withValues(alpha: pulse));
+    }
     final tint = a.elite ? 0xFFFFD84D : a.monster?.tint;
     if (a.elite) {
       canvas.drawCircle(dst.center, ts * 0.5, Paint()..color = const Color(0x44FFD84D));
     }
-    atlas.draw(canvas, a.displaySprite, dst, flash: flash, tint: tint == null ? null : Color(tint));
+    final ghostly = a.champion == Champion.ghostly || (a.isPlayer && c.game.isEvo('ghost'));
+    atlas.draw(canvas, a.displaySprite, dst,
+        flash: flash, tint: tint == null ? null : Color(tint), opacity: ghostly ? 0.65 : 1);
+    if (champ != null) {
+      _text(canvas, '+', dst.topLeft + Offset(ts * 0.12, ts * 0.12), Color(champ.color), ts * 0.28);
+    }
     if (a.elite) _text(canvas, '*', dst.topCenter + Offset(0, -ts * 0.08), const Color(0xFFFFD84D), ts * 0.35);
     if (a.primed) {
       // Kamikaze prêt à exploser : halo rouge et « !! ».
@@ -360,6 +450,7 @@ class DungeonPainter extends CustomPainter {
       MonsterIntent.flee => ('<', const Color(0xFFFFFFFF)),
       MonsterIntent.sleep => ('z', const Color(0xFF8090FF)),
       MonsterIntent.erratic => ('?', const Color(0xFFC77DFF)),
+      MonsterIntent.charge => ('>>', const Color(0xFFFF6030)),
       MonsterIntent.none => ('', const Color(0x00000000)),
     };
     if (glyph.isEmpty) return;
@@ -401,7 +492,7 @@ class DungeonPainter extends CustomPainter {
     for (var dy = -1; dy <= 1; dy++) {
       for (var dx = -1; dx <= 1; dx++) {
         final q = Pos(p.x + dx, p.y + dy);
-        if (tiles.inBounds(q) && tiles[q].walkable) return true;
+        if (tiles.inBounds(q) && tiles[q] != Tile.wall) return true;
       }
     }
     return false;

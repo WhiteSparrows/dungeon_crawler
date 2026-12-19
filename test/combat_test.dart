@@ -168,13 +168,15 @@ void main() {
       expect(ev.whereType<MessageEvent>().single.text, contains('munitions'));
     });
 
-    test("une baguette coûte de l'endurance au lieu de munitions", () {
+    test('une baguette coûte de la mana au lieu de munitions', () {
       final g = _calm(6);
       g.ranged = itemById('wand_fire');
       final d = _freeDir(g);
       final rat = _spawn(g, 'rat', g.player.pos + d.delta);
+      final mana = g.mana;
       g.act(ShootAction(rat.id));
-      expect(g.stamina, lessThanOrEqualTo(Game.maxStamina - 2 + 1));
+      expect(g.mana, lessThanOrEqualTo(mana - g.spellCost + 1));
+      expect(g.stamina, Game.maxStamina);
     });
 
     test('bombe : touche tous les monstres autour de la cible', () {

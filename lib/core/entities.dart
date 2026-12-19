@@ -1,4 +1,5 @@
 import '../content/crafting.dart';
+import '../content/decor.dart';
 import '../content/features.dart';
 import '../content/items.dart';
 import '../content/monsters.dart';
@@ -22,7 +23,9 @@ class Actor {
 
   final int id;
   final String name;
-  final int sprite;
+
+  /// Sprite (celui du joueur change quand il évolue).
+  int sprite;
   Pos pos;
   int hp;
   int maxHp;
@@ -68,6 +71,19 @@ class Actor {
   /// Dernier tour où ce monstre a reculé (un tireur ne recule pas deux tours de suite).
   int lastRetreatTurn = -10;
 
+  /// Champion : affixe qui le rend plus dangereux (et plus rentable).
+  Champion? champion;
+
+  /// Endormi : n'agit pas tant qu'on ne le réveille pas. Le frapper = embuscade.
+  bool asleep = false;
+
+  /// Fonceur : charge annoncée (direction) et temps de repos.
+  Dir? chargeDir;
+  int chargeCooldown = 0;
+
+  /// Maudit (sort) : prend 50 % de dégâts en plus pendant ces tours.
+  int cursed = 0;
+
   bool hasStatus(Status s) => statuses.containsKey(s);
   bool get isBoss => monster?.boss ?? false;
 
@@ -79,14 +95,35 @@ class Actor {
   int get displaySprite => disguised ? (monster?.disguise ?? sprite) : sprite;
 }
 
-/// Objet ou tas d'or posé au sol.
+/// Objet, tas d'or ou bric-à-brac posé au sol.
 class FloorItem {
-  FloorItem.item(this.item, this.pos) : gold = 0;
-  FloorItem.gold(this.gold, this.pos) : item = null;
+  FloorItem.item(this.item, this.pos)
+      : gold = 0,
+        component = null,
+        count = 0;
+  FloorItem.gold(this.gold, this.pos)
+      : item = null,
+        component = null,
+        count = 0;
+  FloorItem.junk(Component this.component, this.count, this.pos)
+      : item = null,
+        gold = 0;
 
   final ItemDef? item;
   final int gold;
+
+  /// Bric-à-brac (va dans la bourse, pas dans le sac).
+  final Component? component;
+  final int count;
   final Pos pos;
+}
+
+/// Décor cassable : caisse, poubelle, baril explosif.
+class Prop {
+  Prop(this.id, this.pos, this.kind);
+  final int id;
+  final Pos pos;
+  final PropKind kind;
 }
 
 /// Coffre au trésor : on le frappe pour l'ouvrir et il donne une loot box.

@@ -6,16 +6,53 @@ import '../render/sprite_atlas.dart';
 import '../theme.dart';
 
 /// Le tableau d'honneur : tous les succès, commentés (méchamment) par MAESTRO.
-class AchievementsScreen extends StatelessWidget {
-  const AchievementsScreen({super.key, required this.unlocked, required this.atlas});
+class AchievementsScreen extends StatefulWidget {
+  const AchievementsScreen({super.key, required this.unlocked, required this.atlas, this.focusId});
 
   final Set<String> unlocked;
   final SpriteAtlas atlas;
 
-  static Future<void> show(BuildContext context, Set<String> unlocked, SpriteAtlas atlas) =>
+  /// Succès à montrer directement (défilement jusqu'à lui, cadre clignotant).
+  final String? focusId;
+
+  static Future<void> show(BuildContext context, Set<String> unlocked, SpriteAtlas atlas, {String? focusId}) =>
       Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => AchievementsScreen(unlocked: unlocked, atlas: atlas),
+        builder: (_) => AchievementsScreen(unlocked: unlocked, atlas: atlas, focusId: focusId),
       ));
+
+  @override
+  State<AchievementsScreen> createState() => _AchievementsScreenState();
+}
+
+class _AchievementsScreenState extends State<AchievementsScreen> with SingleTickerProviderStateMixin {
+  final _focusKey = GlobalKey();
+  late final AnimationController _blink;
+
+  Set<String> get unlocked => widget.unlocked;
+  SpriteAtlas get atlas => widget.atlas;
+
+  @override
+  void initState() {
+    super.initState();
+    _blink = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+    if (widget.focusId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final ctx = _focusKey.currentContext;
+        if (ctx == null || !mounted) return;
+        await Scrollable.ensureVisible(ctx,
+            alignment: 0.2, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+        if (!mounted) return;
+        // Trois clignotements pour repérer le succès.
+        await _blink.repeat(reverse: true, count: 3);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _blink.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,8 +116,11 @@ class AchievementsScreen extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: ListView(
+              // Colonne non paresseuse : le succès visé existe toujours, on peut défiler jusqu'à lui.
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(12),
+                child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final a in got) _card(a, true),
                   if (got.isNotEmpty && locked.isNotEmpty) const SizedBox(height: 8),
@@ -91,6 +131,7 @@ class AchievementsScreen extends StatelessWidget {
                     ),
                   for (final a in locked) _card(a, false),
                 ],
+              ),
               ),
             ),
           ],
@@ -110,7 +151,24 @@ class AchievementsScreen extends StatelessWidget {
   }
 
   Widget _card(AchievementDef a, bool got) {
-    final tierColor = Color(a.reward.color);
+    final focused = a.id == widget.focusId;
+    final card = _plainCard(a, got);
+    if (!focused) return card;
+    return AnimatedBuilder(
+      key: _focusKey,
+      animation: _blink,
+      builder: (_, child) => DecoratedBox(
+        decoration: BoxDecoration(
+          boxShadow: [BoxShadow(color: Palette.gold.withValues(alpha: 0.25 + 0.55 * _blink.value), blurRadius: 14)],
+        ),
+        child: child,
+      ),
+      child: card,
+    );
+  }
+
+  Widget _plainCard(AchievementDef a, bool got) {
+    final tierColor = Color(a.color);
     final hidden = a.secret && !got;
     return Opacity(
       opacity: got ? 1 : 0.6,
@@ -159,8 +217,8 @@ class AchievementsScreen extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      SpriteIcon(atlas, Sprites.chest, size: 22),
-                      Text(a.reward.label.toUpperCase().replaceAll('É', 'E'), style: pixel(6, color: tierColor)),
+                      SpriteIcon(atlas, a.rewardSprite, size: 22),
+                      Text(a.rewardLabel, style: pixel(6, color: tierColor)),
                     ],
                   ),
                 ],

@@ -15,7 +15,8 @@ import 'package:donjon_en_direct/core/rng.dart';
 double _value(ItemDef d) => d.atk * 1.0 + d.def * 1.2 + d.maxHp * 0.25 + d.crit * 20 + d.lifesteal * 1.5;
 
 class Result {
-  Result(this.floor, this.level, this.turns, this.cause, this.victory, this.viralTurns, this.totalTurns);
+  Result(this.floor, this.level, this.turns, this.cause, this.victory, this.viralTurns, this.totalTurns, [this.evo]);
+  final String? evo;
   final int floor;
   final int level;
   final int turns;
@@ -35,8 +36,8 @@ Result playOne(int seed, RunSetup setup) {
     lastTurn = g.turn;
     final f = g.activeFeature;
     if (f != null) {
-      final res = g.chooseFeature(r.nextInt(f.kind.options.length));
-      if (!res.closed) g.chooseFeature(f.kind.options.length - 1);
+      final res = g.chooseFeature(r.nextInt(g.featureOptions(f).length));
+      if (!res.closed) g.chooseFeature(g.featureOptions(f).length - 1);
       continue;
     }
     // Coulisses : répondre, prendre un talent, se soigner, acheter une potion.
@@ -48,6 +49,11 @@ Result playOne(int seed, RunSetup setup) {
       if (g.player.hpRatio < 0.7) g.healAtInfirmary();
       g.buy(0);
       g.leaveBackstage();
+      continue;
+    }
+    // Évolution : la proposition la plus « méritée ».
+    if (g.pendingEvolution != null) {
+      g.chooseEvolution(0);
       continue;
     }
     // Loot boxes + meilleur équipement.
@@ -64,7 +70,17 @@ Result playOne(int seed, RunSetup setup) {
     for (final inv in List<InvItem>.of(g.inventory)) {
       if (inv.def.equippable) g.dismantle(inv.def.id);
     }
-    for (final id in ['u_weapon', 'r_potion', if (g.ammoCount < 6) 'r_stones', 'u_trinket', 'u_ranged']) {
+    for (final id in [
+      'u_weapon',
+      'r_potion',
+      'a_herbal',
+      'm_fireball',
+      'm_heal',
+      if (g.ammoCount < 6) 'r_stones',
+      if (g.ammoCount < 6) 'r_clips',
+      'u_trinket',
+      'u_ranged',
+    ]) {
       if (g.whyNotCraft(recipeById(id)) == null) {
         g.act(CraftAction(id));
         break;
@@ -97,7 +113,18 @@ Result playOne(int seed, RunSetup setup) {
             g.ranged != null &&
             m.pos.chebyshev(g.player.pos) <= g.shootRange)
         .toList();
-    if (shooters.isNotEmpty && g.ammoCount > 0 && (!g.ranged!.magic || g.stamina >= g.spellCost)) {
+    // Sorts : soin si besoin, boule de feu sur un tireur.
+    if (g.knownSpells.contains('heal') && g.player.hpRatio < 0.45 && g.mana >= 3) {
+      final t = g.turn;
+      g.act(const CastAction('heal', -1));
+      if (g.turn != t) continue;
+    }
+    if (shooters.isNotEmpty && g.knownSpells.contains('fireball') && g.mana >= 3) {
+      final t = g.turn;
+      g.act(CastAction('fireball', shooters.first.id));
+      if (g.turn != t) continue;
+    }
+    if (shooters.isNotEmpty && g.ammoCount > 0 && (!g.ranged!.magic || g.mana >= g.spellCost)) {
       final t = g.turn;
       g.act(ShootAction(shooters.first.id));
       if (g.turn != t) continue;
@@ -135,7 +162,12 @@ Result playOne(int seed, RunSetup setup) {
       continue;
     }
     final path = findPath(g.level.tiles, g.player.pos, g.level.stairs,
-        (p) => g.level.walkable(p) && g.chestAt(p) == null && g.featureAt(p) == null && !(g.trapAt(p)?.revealed ?? false),
+        (p) =>
+            g.level.walkable(p) &&
+            g.chestAt(p) == null &&
+            g.featureAt(p) == null &&
+            g.propAt(p) == null &&
+            !(g.trapAt(p)?.revealed ?? false),
         allowBlockedGoal: true);
     if (path == null || path.isEmpty) {
       g.act(MoveAction(r.pick(Dir.all)));
@@ -148,7 +180,7 @@ Result playOne(int seed, RunSetup setup) {
     masterySum[m] = (masterySum[m] ?? 0) + g.masteryLevel(m);
   }
   return Result(g.floor, g.playerLevel, g.turn, g.killedBy ?? (g.victory ? 'VICTOIRE' : 'timeout'), g.victory, viral,
-      g.turn);
+      g.turn, g.evolution?.id);
 }
 
 /// Somme des niveaux de compétence en fin de run (pour la moyenne).
@@ -180,6 +212,16 @@ void main(List<String> args) {
     demo[r.floor] = (demo[r.floor] ?? 0) + 1;
   }
   print('Démolitions par étage : $demo');
+  print('Évolutions choisies (victoires/runs) :');
+  final evos = <String, List<int>>{};
+  for (final r in results) {
+    final e = evos.putIfAbsent(r.evo ?? '-', () => [0, 0]);
+    e[1]++;
+    if (r.victory) e[0]++;
+  }
+  for (final e in evos.entries.toList()..sort((a, b) => b.value[1] - a.value[1])) {
+    print('  ${e.key.padRight(12)} ${e.value[0]}/${e.value[1]}');
+  }
   print('Causes de mort (top 10) :');
   final sorted = causes.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
   for (final e in sorted.take(10)) {

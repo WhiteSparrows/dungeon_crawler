@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../content/crafting.dart';
 import '../../content/items.dart';
 import '../../content/sprites.dart';
 import '../../core/game.dart';
@@ -92,6 +93,7 @@ class _LootBoxDialogState extends State<LootBoxDialog> with TickerProviderStateM
             else ...[
               for (final it in result!.items) _itemRow(it),
               _goldRow(result!.gold),
+              if (result!.components.isNotEmpty) _junkRow(result!.components),
               if (result!.overflow)
                 const Padding(
                   padding: EdgeInsets.only(top: 6),
@@ -211,6 +213,26 @@ class _LootBoxDialogState extends State<LootBoxDialog> with TickerProviderStateM
       ),
     );
   }
+
+  Widget _junkRow(Map<Component, int> junk) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 10,
+          runSpacing: 4,
+          children: [
+            for (final e in junk.entries)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SpriteIcon(widget.atlas, e.key.sprite, size: 20, tint: e.key.tint),
+                  const SizedBox(width: 3),
+                  Text('+${e.value}', style: pixel(8)),
+                ],
+              ),
+          ],
+        ),
+      );
 
   Widget _goldRow(int gold) => Padding(
         padding: const EdgeInsets.only(top: 2),

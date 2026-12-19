@@ -1,5 +1,7 @@
 import '../content/achievements.dart';
 import '../content/crafting.dart';
+import '../content/decor.dart';
+import '../content/evolutions.dart';
 import '../content/features.dart';
 import '../content/mastery.dart';
 import '../content/quests.dart';
@@ -9,6 +11,7 @@ import '../content/lines_fr.dart';
 import '../content/monsters.dart';
 import '../content/roles.dart';
 import '../content/skills.dart';
+import '../content/spells.dart';
 import '../content/sponsors.dart';
 import '../content/status.dart';
 import '../content/talents.dart';
@@ -103,8 +106,25 @@ class ThrowAction extends PlayerAction {
   final int targetId;
 }
 
+/// Lance un sort ([targetId] -1 : sort sur soi).
+class CastAction extends PlayerAction {
+  const CastAction(this.spellId, this.targetId);
+  final String spellId;
+  final int targetId;
+}
+
 /// Ce qu'un monstre s'apprête à faire si le joueur ne bouge pas (affiché au-dessus de lui).
-enum MonsterIntent { none, melee, prepare, heavy, shoot, reload, explode, heal, flee, sleep, erratic }
+enum MonsterIntent { none, melee, prepare, heavy, shoot, reload, explode, heal, flee, sleep, erratic, charge }
+
+/// Évolution proposée au candidat, avec la raison donnée par la production.
+class EvolutionOffer {
+  const EvolutionOffer(this.def, this.reason, {this.wildcard = false});
+  final EvolutionDef def;
+  final String reason;
+
+  /// Choix surprise du public (pas lié aux actions de la run).
+  final bool wildcard;
+}
 
 class DropAction extends PlayerAction {
   const DropAction(this.itemId);
@@ -123,10 +143,13 @@ class FeatureResult {
 
 /// Contenu d'une loot box ouverte.
 class BoxResult {
-  const BoxResult(this.tier, this.items, this.gold, {this.overflow = false});
+  const BoxResult(this.tier, this.items, this.gold, {this.overflow = false, this.components = const {}});
   final BoxTier tier;
   final List<ItemDef> items;
   final int gold;
+
+  /// Bric-à-brac glissé dans la boîte (va dans la bourse).
+  final Map<Component, int> components;
 
   /// Sac plein : une partie du contenu a été posée au sol.
   final bool overflow;
@@ -195,6 +218,7 @@ class Game {
     if (welcome > 0) pendingBoxes.add(welcome == 1 ? BoxTier.bronze : BoxTier.argent);
     _recalcStats();
     player.hp = player.maxHp;
+    mana = maxMana;
     _enterFloor(1, initialEvents);
     _say(MaestroLines.runStart, initialEvents);
   }
@@ -267,20 +291,111 @@ class Game {
   final freeEvents = <GameEvent>[];
 
   int get heavyCost => hasPerk(Mastery.brawl, 5) ? 1 : 2;
-  int get parryCost => hasPerk(Mastery.guard, 3) ? 1 : 2;
+  int get parryCost => hasPerk(Mastery.guard, 3) || isEvo('cartknight') ? 1 : 2;
+  /// Coût en mana d'un tir de baguette.
   int get spellCost => hasPerk(Mastery.magic, 4) ? 1 : 2;
+
+  // Mana et sorts
+  int baseMaxMana = 6;
+  int mana = 6;
+  int get maxMana =>
+      baseMaxMana +
+      (weapon?.mana ?? 0) +
+      (trinket?.mana ?? 0) +
+      (ranged?.mana ?? 0) +
+      (evolution?.mana ?? 0) +
+      masteryLevel(Mastery.magic) ~/ 2;
+
+  /// Sorts connus (appris à l'atelier ou offerts par l'évolution).
+  final knownSpells = <String>[];
+  int shieldTurns = 0;
+  int spellsCast = 0;
+  int castCost(SpellDef s) => (s.cost - (hasPerk(Mastery.magic, 4) ? 1 : 0)).clamp(1, 99);
+  int spellRange(SpellDef s) => s.range + (hasPerk(Mastery.magic, 7) ? 1 : 0);
+
+  // Évolution (classe / race choisie au niveau 3)
+  EvolutionDef? evolution;
+
+  /// Choix d'évolution en attente : tant qu'il est là, le jeu attend le joueur.
+  List<EvolutionOffer>? pendingEvolution;
+  bool _angelSaved = false;
+  bool isEvo(String id) => evolution?.id == id;
+
+  // Combat
+  /// Tours d'affilée où le joueur a touché quelque chose.
+  int combo = 0;
+  int bestCombo = 0;
+  bool _hitThisTurn = false;
+  int _comboGrace = 0;
+  String _lastStyle = '';
+  int get comboBonus => combo >= 3 ? (combo ~/ 3).clamp(0, 3) : 0;
+  int sneakAttacks = 0;
+  int championKills = 0;
+  int barrelsExploded = 0;
+  int propsBroken = 0;
+  int weaknessHits = 0;
+  bool _chargerCrashed = false;
+
+  /// Enduits d'arme : coups restants.
+  int fireCoat = 0;
+  int venomCoat = 0;
+
+  // Statistiques de la run (servent à proposer l'évolution)
+  int heavyHits = 0;
+  int parries = 0;
+  int shoves = 0;
+  int shotsFired = 0;
+  int upgradesDone = 0;
+  int sponsorGifts = 0;
+  int shopBuys = 0;
+  int lifeStolen = 0;
+  int trapsSpotted = 0;
+  int junkCollected = 0;
+  int _sins = 0;
+  int _slimeBonus = 0;
+
+  /// Décor cassable de l'étage.
+  final props = <Prop>[];
+
+  /// Bestiaire de la run : espèces vues, faiblesses et résistances découvertes (« id:w:kind »).
+  final seenMonsters = <String>{};
+  final discoveredTraits = <String>{};
+  Map<String, int> get killsById => _killsById;
+
+  /// Objets déjà sortis pendant la run (ils ressortent moins souvent).
+  final _seenItems = <String, int>{};
+
+  Prop? propAt(Pos p) {
+    for (final q in props) {
+      if (q.pos == p) return q;
+    }
+    return null;
+  }
+
+  /// Décor cassable visible d'identifiant [id], ou null.
+  Prop? visibleProp(int id) {
+    for (final q in props) {
+      if (q.id == id && visible.contains(q.pos)) return q;
+    }
+    return null;
+  }
+
+  bool get _nose => has('nose') || isEvo('alchemist');
 
   /// Portée de l'arme à distance équipée (avec les paliers de compétence).
   int get shootRange {
     final w = ranged;
     if (w == null) return 0;
-    return w.range + (w.magic ? (hasPerk(Mastery.magic, 7) ? 1 : 0) : (hasPerk(Mastery.shooting, 3) ? 1 : 0));
+    return w.range +
+        (w.magic ? (hasPerk(Mastery.magic, 7) ? 1 : 0) : (hasPerk(Mastery.shooting, 3) ? 1 : 0)) +
+        (isEvo('elf') ? 1 : 0);
   }
 
-  int throwRange(ItemDef d) => d.range + (hasPerk(Mastery.shooting, 3) ? 1 : 0);
+  int throwRange(ItemDef d) => d.range + (hasPerk(Mastery.shooting, 3) ? 1 : 0) + (isEvo('elf') ? 1 : 0);
 
   /// Recharge réelle du pouvoir (le charisme la raccourcit).
-  int get skillCooldownMax => (skill.cooldown * (1 - 0.04 * masteryLevel(Mastery.charisma))).round();
+  int get skillCooldownMax =>
+      (skill.cooldown * (1 - 0.04 * masteryLevel(Mastery.charisma)) * (isEvo('star') ? 0.6 : 1)).round();
 
   // Artisanat
   /// Bourse de composants (ne prend pas de place dans le sac).
@@ -403,8 +518,13 @@ class Game {
   int get xpToNext => 8 + playerLevel * 6;
   bool get onStairs => level.tiles[player.pos] == Tile.stairsDown;
   double get critChance =>
-      0.10 + (weapon?.crit ?? 0) + (trinket?.crit ?? 0) + (has('lynx') ? 0.08 : 0);
-  int get lifesteal => (weapon?.lifesteal ?? 0) + (trinket?.lifesteal ?? 0) + (has('vampire') ? 1 : 0);
+      0.10 + (weapon?.crit ?? 0) + (trinket?.crit ?? 0) + (has('lynx') ? 0.08 : 0) + (isEvo('ratman') ? 0.10 : 0);
+  int get lifesteal =>
+      (weapon?.lifesteal ?? 0) +
+      (trinket?.lifesteal ?? 0) +
+      (has('vampire') ? 1 : 0) +
+      (isEvo('ratman') ? 1 : 0) +
+      (isEvo('vampire') ? 2 : 0);
 
   /// Tours restants avant la démolition de l'étage (négatif = démolition en cours).
   int get turnsLeft => floorTimer - (turn - _floorArrivalTurn);
@@ -454,7 +574,12 @@ class Game {
   Iterable<FloorItem> itemsAt(Pos p) => floorItems.where((i) => i.pos == p);
 
   bool isFree(Pos p) =>
-      level.walkable(p) && monsterAt(p) == null && player.pos != p && chestAt(p) == null && featureAt(p) == null;
+      level.walkable(p) &&
+      monsterAt(p) == null &&
+      player.pos != p &&
+      chestAt(p) == null &&
+      featureAt(p) == null &&
+      propAt(p) == null;
 
   // ================================================================ tour de jeu
 
@@ -468,9 +593,10 @@ class Game {
   }
 
   List<GameEvent> _act(PlayerAction action) {
-    if (gameOver || backstage != null || activeFeature != null) return const [];
+    if (gameOver || backstage != null || activeFeature != null || pendingEvolution != null) return const [];
     final events = <GameEvent>[];
     final exploredBefore = explored.length;
+    _hitThisTurn = false;
     if (player.hasStatus(Status.stun) && action is! DescendAction) {
       // Étourdi : le tour passe sans rien faire.
       action = const WaitAction();
@@ -484,6 +610,7 @@ class Game {
         final m = monsterAt(target);
         final chest = chestAt(target);
         final feature = featureAt(target);
+        final prop = propAt(target);
         if (feature != null && m == null) {
           if (feature.used) {
             if (feature.kind == FeatureKind.npc) {
@@ -500,6 +627,11 @@ class Game {
           _attack(player, m, events);
         } else if (chest != null) {
           _openChest(chest, events);
+        } else if (prop != null) {
+          events.add(AttackEvent(
+              attackerId: player.id, targetId: -1, from: player.pos, to: prop.pos, damage: 0));
+          _breakProp(prop, events);
+          _hitThisTurn = true;
         } else if (level.walkable(target)) {
           events.add(MoveEvent(player.id, player.pos, target));
           player.pos = target;
@@ -572,13 +704,17 @@ class Game {
         events.add(const MessageEvent('COUP LOURD !', MessageKind.good));
         final hpBefore = m.hp;
         _attack(player, m, events, power: 1.6);
-        if (m.hp < hpBefore) _questStunt(Stunt.heavy, events);
+        if (m.hp < hpBefore) {
+          heavyHits++;
+          _questStunt(Stunt.heavy, events);
+        }
         if (m.alive && rng.chance(hasPerk(Mastery.brawl, 8) ? 0.5 : 0.2)) _applyStatus(m, Status.stun, events);
       case ShoveAction(:final dir):
         final m = monsterAt(player.pos + dir.delta);
         if (m == null || m.disguised) return [const MessageEvent('Personne à repousser par là.')];
         if (stamina < 1) return [const MessageEvent("Pas assez d'endurance pour repousser (1 point).")];
         _spend(1);
+        shoves++;
         _shove(m, dir, events);
         _train(Mastery.guard, 1, events);
       case ParryAction():
@@ -590,25 +726,47 @@ class Game {
         final w = ranged;
         if (w == null) return [const MessageEvent('Aucune arme à distance équipée.')];
         final m = visibleMonster(targetId);
-        if (m == null || m.pos.chebyshev(player.pos) > shootRange) {
+        final prop = m == null ? visibleProp(targetId) : null;
+        final aim = m?.pos ?? prop?.pos;
+        if (aim == null || aim.chebyshev(player.pos) > shootRange) {
           return [const MessageEvent('Cible hors de portée ou hors de vue.')];
         }
         final track = w.magic ? Mastery.magic : Mastery.shooting;
         if (w.magic) {
-          if (stamina < spellCost) {
-            return [MessageEvent("Pas assez d'endurance pour lancer un sort ($spellCost point(s)).")];
+          if (mana < spellCost) {
+            return [MessageEvent('Pas assez de mana pour la baguette ($spellCost).')];
           }
-          _spend(spellCost);
+          mana -= spellCost;
         } else {
           if (ammoCount <= 0) return [MessageEvent('Plus de munitions (${itemById(w.ammo!).name}).')];
-          if (hasPerk(Mastery.shooting, 6) && rng.chance(1 / 3)) {
+          final keep = isEvo('elf') ? 0.5 : (hasPerk(Mastery.shooting, 6) ? 1 / 3 : 0.0);
+          if (keep > 0 && rng.chance(keep)) {
             events.add(PickupEvent(player.pos, 'munition récupérée'));
           } else {
             _removeOne(itemById(w.ammo!));
           }
         }
-        _rangedHit(w.atk + plusOf(w) + playerLevel ~/ 2 + masteryLevel(track) ~/ 3, m, events,
-            onHit: w.onHit, chance: w.onHitChance, crit: w.crit);
+        shotsFired++;
+        if (prop != null) {
+          events.add(AttackEvent(
+              attackerId: player.id, targetId: -1, from: player.pos, to: prop.pos, damage: 0, ranged: true));
+          _breakProp(prop, events);
+        } else {
+          _rangedHit(
+              w.atk +
+                  plusOf(w) +
+                  playerLevel ~/ 2 +
+                  masteryLevel(track) ~/ 3 +
+                  (isEvo('elf') ? 3 : 0) +
+                  (isEvo('cyborg') ? 2 : 0) +
+                  (w.magic && isEvo('mage') ? 2 : 0),
+              m!,
+              events,
+              onHit: w.onHit,
+              chance: w.onHitChance,
+              crit: w.crit,
+              kind: w.damageKind);
+        }
         _train(track, 1, events);
       case CraftAction(:final recipeId):
         final r = recipeById(recipeId);
@@ -620,23 +778,53 @@ class Game {
         if (inv == null || inv.def.kind != ItemKind.throwable) return const [];
         final d = inv.def;
         final m = visibleMonster(targetId);
-        if (m == null || m.pos.chebyshev(player.pos) > throwRange(d)) {
+        final prop = m == null ? visibleProp(targetId) : null;
+        final aim = m?.pos ?? prop?.pos;
+        if (aim == null || aim.chebyshev(player.pos) > throwRange(d)) {
           return [const MessageEvent('Cible hors de portée ou hors de vue.')];
         }
         _removeOne(d);
-        final throwBonus = masteryLevel(Mastery.shooting) ~/ 3;
+        final throwBonus = masteryLevel(Mastery.shooting) ~/ 3 + (isEvo('cyborg') ? 2 : 0);
+        final kind = d.dmg ?? (d.aoe > 0 ? DamageKind.fire : DamageKind.blunt);
         events.add(MessageEvent('Vous lancez : ${d.name} !'));
         if (d.aoe > 0) {
-          final center = m.pos;
+          final center = aim;
           for (final v in List<Actor>.of(monsters)) {
-            if (!v.alive || v.disguised || v.pos.chebyshev(center) > d.aoe) continue;
-            _rangedHit(d.atk + floor + throwBonus, v, events, onHit: d.onHit, chance: d.onHitChance, sure: true);
+            if (!v.alive || v.disguised || v.pos.chebyshev(center) > d.aoe || !monsters.contains(v)) continue;
+            _rangedHit(d.atk + floor + throwBonus, v, events,
+                onHit: d.onHit, chance: d.onHitChance, sure: true, kind: kind);
           }
           events.add(KamikazeEvent(-1, center, exploded: true));
+          for (final q in props.where((q) => q.pos.chebyshev(center) <= d.aoe).toList()) {
+            _breakProp(q, events);
+          }
+        } else if (prop != null) {
+          events.add(AttackEvent(
+              attackerId: player.id, targetId: -1, from: player.pos, to: prop.pos, damage: 0, ranged: true));
+          _breakProp(prop, events);
         } else {
-          _rangedHit(d.atk + floor ~/ 2 + throwBonus, m, events, onHit: d.onHit, chance: d.onHitChance);
+          _rangedHit(d.atk + floor ~/ 2 + throwBonus, m!, events,
+              onHit: d.onHit, chance: d.onHitChance, kind: kind);
         }
         _train(Mastery.shooting, 1, events);
+      case CastAction(:final spellId, :final targetId):
+        if (!knownSpells.contains(spellId)) return const [];
+        final sp = spellById(spellId);
+        final cost = castCost(sp);
+        if (mana < cost) return [MessageEvent('Pas assez de mana : ${sp.name} coûte $cost.')];
+        Actor? t;
+        if (sp.targeted) {
+          t = visibleMonster(targetId);
+          if (t == null || t.pos.chebyshev(player.pos) > spellRange(sp)) {
+            return [const MessageEvent('Cible hors de portée ou hors de vue.')];
+          }
+        }
+        final why = _cast(sp, t, events);
+        if (why != null) return [MessageEvent(why)];
+        mana -= cost;
+        spellsCast++;
+        show.addHype(2);
+        _train(Mastery.magic, 2, events);
       case SkillAction():
         if (!skillReady) return [MessageEvent('${skill.name} : encore $skillCooldown tour(s) de recharge.')];
         final why = _useSkill(events);
@@ -656,10 +844,16 @@ class Game {
         events.add(MessageEvent('Vous posez ${nameOf(inv.def)}.'));
     }
 
+    _updateCombo(action, events);
     _monstersTurn(events);
     _parrying = false;
     _tickStatuses(events);
     turn++;
+    if (shieldTurns > 0) {
+      shieldTurns--;
+      if (shieldTurns == 0) events.add(const MessageEvent('Votre bouclier en carton se ramollit.'));
+    }
+    if (!gameOver && mana < maxMana && (turn % (isEvo('mage') ? 2 : 3) == 0 || action is WaitAction)) mana++;
     if (!_spentStamina && stamina < maxStamina) {
       stamina = (stamina + (action is WaitAction ? 2 : 1)).clamp(0, maxStamina);
     }
@@ -675,7 +869,7 @@ class Game {
       rageTurns--;
       if (rageTurns == 0) events.add(const MessageEvent('Votre rage retombe.'));
     }
-    final regenEvery = has('regen') ? 4 : 7;
+    final regenEvery = isEvo('angel') ? 3 : (has('regen') ? 4 : 7);
     if (!gameOver && turn % regenEvery == 0 && player.hp < player.maxHp) player.hp++;
     _tickTimer(events);
     _updateFov();
@@ -758,6 +952,15 @@ class Game {
   void _checkTrap(List<GameEvent> events) {
     final t = trapAt(player.pos);
     if (t == null) return;
+    if (isEvo('ghost')) {
+      if (!t.revealed) {
+        t.revealed = true;
+        events.add(TrapEvent(t.pos, t.kind.index, triggered: false));
+        events.add(MessageEvent('Vous flottez au-dessus du piège (${t.kind.label}). Avantage des fantômes.',
+            MessageKind.good));
+      }
+      return;
+    }
     t.revealed = true;
     events.add(TrapEvent(t.pos, t.kind.index));
     switch (t.kind) {
@@ -801,6 +1004,7 @@ class Game {
     for (final t in traps) {
       if (t.revealed || t.pos.chebyshev(player.pos) > 1 || !rng.chance(0.3)) continue;
       t.revealed = true;
+      trapsSpotted++;
       events.add(TrapEvent(t.pos, t.kind.index, triggered: false));
       events.add(MessageEvent('Vous repérez un piège : ${t.kind.label}.', MessageKind.good));
       if (rng.chance(0.4)) _say(MaestroLines.trapSpotted, events);
@@ -1000,12 +1204,12 @@ class Game {
         extra = 'PV max +4, soin complet';
       case QuestReward.fame:
         show.addHype(25);
-        final it = rollItem(rng, Rarity.rare, floor, allowPotions: false);
+        final it = _roll(Rarity.rare, allowPotions: false);
         if (!_addToBag(it)) floorItems.add(FloorItem.item(it, player.pos));
         extra = '${nameOf(it)}, hype +25';
       case QuestReward.forge:
         final w = weapon;
-        if (w != null && plusOf(w) < maxUpgrade) {
+        if (w != null && plusOf(w) < upgradeCap) {
           itemUpgrades[w.id] = plusOf(w) + 1;
           _recalcStats();
           extra = nameOf(w);
@@ -1135,6 +1339,7 @@ class Game {
         case (FeatureKind.shrine, _):
           final loot = 20 + floor * 5;
           gold += loot;
+          _sins += 3;
           show.adjustSponsor(f.sponsorIndex, -50);
           if (roll < 0.35) {
             _applyStatus(player, Status.embarrassed, events);
@@ -1155,7 +1360,7 @@ class Game {
           }
         case (FeatureKind.vending, _):
           if (roll < 0.45) {
-            final it = rollItem(rng, rollRarity(rng, const [60, 35, 5, 0]), floor);
+            final it = _roll(rollRarity(rng, const [60, 35, 5, 0]));
             floorItems.add(FloorItem.item(it, player.pos));
             text = 'Vous secouez la machine. Un objet tombe à vos pieds : ${nameOf(it)} !';
           } else if (roll < 0.75) {
@@ -1224,6 +1429,7 @@ class Game {
         _ => show.tier == HypeTier.viral ? BoxTier.legendaire : BoxTier.or,
       };
       _gainBox(tier, s.def.name, extra);
+      sponsorGifts++;
       extra.add(SponsorGiftEvent(i, tier.index));
       _say(MaestroLines.sponsorGift, extra, extra: {'sponsor': s.def.name});
       _unlock('sponsored', extra);
@@ -1309,7 +1515,7 @@ class Game {
     final weights = [(60 - floor * 4).clamp(15, 60), 30 + floor * 2, 8 + floor * 2, floor >= 3 ? 2 + floor : 0];
     final shop = <ShopOffer>[ShopOffer(healPotion, _price(healPotion))];
     for (var i = 0; i < 4; i++) {
-      final it = rollItem(rng, rollRarity(rng, weights), floor);
+      final it = _roll(rollRarity(rng, weights));
       shop.add(ShopOffer(it, _price(it)));
     }
 
@@ -1330,7 +1536,7 @@ class Game {
   int _price(ItemDef d) {
     const base = [22, 55, 120, 240];
     final p = d.id == healPotion.id ? 18 : base[d.rarity.index];
-    return (p * (1 + floor * 0.08) * (has('haggler') ? 0.75 : 1)).round();
+    return (p * (1 + floor * 0.08) * (has('haggler') ? 0.75 : 1) * (isEvo('sandwich') ? 0.75 : 1)).round();
   }
 
   /// Répond à la question en cours de l'interview.
@@ -1392,8 +1598,9 @@ class Game {
     if (o.sold || gold < o.price || (bagFull && _inv(o.item.id) == null)) return false;
     gold -= o.price;
     o.sold = true;
+    shopBuys++;
     _addToBag(o.item);
-    if (has('nose') && o.item.mystery) identified.add(o.item.effect!);
+    if (_nose && o.item.mystery) identified.add(o.item.effect!);
     show.please(Taste.loot, 15);
     return true;
   }
@@ -1459,10 +1666,20 @@ class Game {
     final tier = pendingBoxes.removeAt(0);
     final items = <ItemDef>[];
     for (var i = 0; i < tier.items; i++) {
-      items.add(rollItem(rng, rollRarity(rng, tier.rarityWeights), floor));
+      items.add(_roll(rollRarity(rng, tier.rarityWeights)));
     }
     final goldGain = (tier.gold * (1 + floor * 0.3) * (0.8 + rng.nextDouble() * 0.4)).round();
     gold += goldGain;
+    // Un peu de bric-à-brac au fond de chaque boîte.
+    final comps = <Component, int>{};
+    for (var i = 0; i < 2 + tier.index + rng.range(0, 1); i++) {
+      final c = _junkComponent();
+      comps[c] = (comps[c] ?? 0) + 1;
+    }
+    comps.forEach((c, n) {
+      materials[c] = materialCount(c) + n;
+      junkCollected += n;
+    });
     var overflow = false;
     for (final it in items) {
       if (!_addToBag(it)) {
@@ -1472,7 +1689,7 @@ class Game {
     }
     show.onBoxOpened();
     _checkAchievements([]);
-    return BoxResult(tier, items, goldGain, overflow: overflow);
+    return BoxResult(tier, items, goldGain, overflow: overflow, components: comps);
   }
 
   /// Le candidat quitte l'émission en cours de run.
@@ -1570,6 +1787,7 @@ class Game {
         masteryLevel(Mastery.guard) ~/ 4;
     player.maxHp = baseMaxHp + (w?.maxHp ?? 0) + (t?.maxHp ?? 0);
     if (player.hp > player.maxHp) player.hp = player.maxHp;
+    if (mana > maxMana) mana = maxMana;
   }
 
   void _useItem(ItemDef d, List<GameEvent> events) {
@@ -1579,7 +1797,10 @@ class Game {
     final before = player.hp;
     switch (d.effect!) {
       case Effect.heal:
-        player.hp = (player.hp + (player.maxHp * 0.4).round() + 4).clamp(0, player.maxHp);
+        var amount = (player.maxHp * 0.4).round() + 4;
+        if (hasPerk(Mastery.alchemy, 4)) amount = (amount * 1.3).round();
+        if (isEvo('alchemist')) amount = (amount * 1.5).round();
+        player.hp = (player.hp + amount).clamp(0, player.maxHp);
         player.statuses
           ..remove(Status.poison)
           ..remove(Status.burn);
@@ -1666,8 +1887,82 @@ class Game {
       case Effect.rage:
         rageTurns = 12;
         events.add(const MessageEvent('RAAAAH ! Dégâts doublés pendant 12 tours.', MessageKind.good));
+      case Effect.mana:
+        final b = mana;
+        mana = (mana + 6).clamp(0, maxMana);
+        events.add(MessageEvent('Ça pétille dans les oreilles : +${mana - b} mana.', MessageKind.good));
+      case Effect.stamina:
+        stamina = maxStamina;
+        mana = (mana + 2).clamp(0, maxMana);
+        events.add(const MessageEvent('Café serré : endurance au max, paupières en mode stroboscope.', MessageKind.good));
+      case Effect.snack:
+        player.hp = (player.hp + 10).clamp(0, player.maxHp);
+        player.statuses
+          ..remove(Status.poison)
+          ..remove(Status.burn);
+        events.add(MessageEvent('Miam (+${player.hp - before} PV). Ça ne remplace pas un vrai repas.', MessageKind.good));
+      case Effect.gold:
+        final roll = rng.nextDouble();
+        var won = 0;
+        if (roll < 0.05) {
+          won = 100 + floor * 10;
+          _unlock('lotto', events);
+        } else if (roll < 0.35) {
+          won = 30 + floor * 5;
+        } else if (roll < 0.75) {
+          won = rng.range(5, 15);
+        }
+        if (won > 0) {
+          gold += won;
+          events.add(GoldEvent(won));
+          events.add(PickupEvent(player.pos, '+$won or'));
+          events.add(MessageEvent(won >= 100 ? 'JACKPOT ! +$won pièces ! MAESTRO exige un audit.' : 'Gagné : +$won pièces.',
+              MessageKind.good));
+        } else {
+          events.add(const MessageEvent('Perdu. Le ticket dit « Merci d\'avoir joué ». Il se moque de vous.'));
+        }
+      case Effect.hype:
+        show.addHype(15);
+        player.hp = (player.hp + 4).clamp(0, player.maxHp);
+        events.add(const MessageEvent('Vous dévorez le donut de la régie en direct. Le public adore les voleurs.',
+            MessageKind.good));
+      case Effect.feast:
+        player.hp = player.maxHp;
+        _applyStatus(player, Status.embarrassed, events);
+        events.add(const MessageEvent('Joyeux anniversaire (pas le vôtre) ! Soin complet. Tout le monde chante. Malaise.',
+            MessageKind.good));
+        _unlock('birthday', events);
+      case Effect.fireCoat:
+        fireCoat = 8;
+        venomCoat = 0;
+        events.add(const MessageEvent('Votre arme grésille : les 8 prochains coups enflamment.', MessageKind.good));
+      case Effect.venomCoat:
+        venomCoat = 8;
+        fireCoat = 0;
+        events.add(const MessageEvent('Votre arme suinte : les 8 prochains coups empoisonnent.', MessageKind.good));
+      case Effect.oracle:
+        for (var y = 0; y < level.height; y++) {
+          for (var x = 0; x < level.width; x++) {
+            explored.add(Pos(x, y));
+          }
+        }
+        for (final t in traps) {
+          t.revealed = true;
+        }
+        for (final m in monsters) {
+          if (m.disguised) m.disguised = false;
+        }
+        events.add(const MessageEvent('COUIC ! Le canard révèle le plan, les pièges et les mimiques.', MessageKind.good));
     }
-    if (d.effect == Effect.poison) _poisonedThisFloor = true;
+    if (isEvo('alchemist')) {
+      for (final m in monsters) {
+        if (m.alive && !m.disguised && m.pos.chebyshev(player.pos) <= 1) _applyStatus(m, Status.poison, events);
+      }
+    }
+    if (d.effect == Effect.poison) {
+      _poisonedThisFloor = true;
+      _sins++;
+    }
     events.add(ItemUsedEvent(unknown: !wasKnown));
     if (player.hp > before) events.add(HealEvent(player.pos, player.hp - before));
     if (!wasKnown) {
@@ -1687,6 +1982,10 @@ class Game {
     floorItems.clear();
     chests.clear();
     explored.clear();
+    props
+      ..clear()
+      ..addAll([for (final (p, k) in level.propSpots) Prop(_nextId++, p, k)]);
+    _angelSaved = false;
     _floorArrivalTurn = turn;
     _floorKills = 0;
     floorTimer = 170 + floor * 10 + (has('light_foot') ? 25 : 0) + _airtime + _nextTimerDelta;
@@ -1774,8 +2073,30 @@ class Game {
       final def = rng.weighted(pool, (d) => d.weight);
       final pos = _randomFreeCell();
       if (pos == null) continue;
-      monsters.add(_makeMonster(def, pos));
+      final m = _makeMonster(def, pos);
+      if (def.disguise == null && !def.boss) {
+        if (floor >= 2 && rng.chance((0.06 + 0.012 * floor).clamp(0, 0.25))) {
+          _makeChampion(m, rng.pick(Champion.values));
+        }
+        if (rng.chance(0.3)) m.asleep = true;
+      }
+      monsters.add(m);
     }
+  }
+
+  /// Transforme un monstre en champion (affixe tiré au hasard).
+  void _makeChampion(Actor m, Champion c) {
+    m.champion = c;
+    switch (c) {
+      case Champion.armored:
+        m.def += 3 + floor ~/ 4;
+      case Champion.giant:
+        m.maxHp *= 2;
+        m.atk += 2;
+      default:
+        m.maxHp = (m.maxHp * 1.3).round();
+    }
+    m.hp = m.maxHp;
   }
 
   Actor _makeMonster(MonsterDef def, Pos pos) {
@@ -1786,8 +2107,8 @@ class Game {
       sprite: def.sprite,
       pos: pos,
       // Les monstres ordinaires se renforcent un peu à chaque étage (pas les boss, réglés à la main).
-      maxHp: (def.hp * (1 + 0.1 * depth) * (def.boss ? 1.2 + 0.02 * floor : 1 + 0.11 * floor)).round(),
-      atk: def.atk + depth ~/ 3 + (def.boss ? 2 + floor ~/ 6 : floor ~/ 2 + floor ~/ 7),
+      maxHp: (def.hp * (1 + 0.1 * depth) * (def.boss ? 1.3 + 0.04 * floor : 1 + 0.12 * floor + 0.006 * floor * floor)).round(),
+      atk: def.atk + depth ~/ 3 + (def.boss ? 2 + floor ~/ 5 : floor ~/ 2 + floor ~/ 5),
       def: def.def + depth ~/ 4,
       monster: def,
     );
@@ -1803,13 +2124,18 @@ class Game {
     ];
     final nItems = rng.range(1, 2);
     for (var i = 0; i < nItems; i++) {
-      _place(FloorItem.item(rollItem(rng, rollRarity(rng, weights), floor), const Pos(0, 0)));
+      _place(FloorItem.item(_roll(rollRarity(rng, weights)), const Pos(0, 0)));
     }
     _place(FloorItem.item(stones, const Pos(0, 0)));
     if (floor >= 2 && rng.chance(0.45)) _place(FloorItem.item(arrows, const Pos(0, 0)));
     final nGold = rng.range(2, 4);
     for (var i = 0; i < nGold; i++) {
       _place(FloorItem.gold(rng.range(3, 8) + floor * 2, const Pos(0, 0)));
+    }
+    // Bric-à-brac éparpillé : de quoi bricoler, forger et distiller.
+    final nJunk = 3 + rng.range(0, 3) + floor ~/ 4;
+    for (var i = 0; i < nJunk; i++) {
+      _place(FloorItem.junk(_junkComponent(), rng.chance(0.3) ? 2 : 1, const Pos(0, 0)));
     }
     if (rng.chance(0.55)) {
       final p = _randomFreeCell();
@@ -1820,22 +2146,47 @@ class Game {
   void _place(FloorItem template) {
     final p = _randomFreeCell(avoidStartRoom: false);
     if (p == null) return;
-    floorItems.add(template.item != null ? FloorItem.item(template.item!, p) : FloorItem.gold(template.gold, p));
+    floorItems.add(template.item != null
+        ? FloorItem.item(template.item!, p)
+        : template.component != null
+            ? FloorItem.junk(template.component!, template.count, p)
+            : FloorItem.gold(template.gold, p));
   }
+
+  /// Tire un objet (les habitués de la run sortent moins souvent).
+  ItemDef _roll(Rarity r, {bool allowPotions = true}) {
+    final it = rollItem(rng, r, floor, allowPotions: allowPotions, seen: _seenItems);
+    final base = it.id.split('~').first;
+    _seenItems[base] = (_seenItems[base] ?? 0) + 1;
+    return it;
+  }
+
+  /// Composant au hasard (surtout du bric-à-brac, rarement un cristal).
+  Component _junkComponent() =>
+      rng.weighted(Component.values, (c) => c == Component.crystal ? 1 : (c.junk ? 5 : 3));
 
   void _collect(List<GameEvent> events) {
     for (final it in itemsAt(player.pos).toList()) {
-      if (it.item == null) {
+      final c = it.component;
+      if (c != null) {
+        floorItems.remove(it);
+        materials[c] = materialCount(c) + it.count;
+        junkCollected += it.count;
+        events.add(PickupEvent(it.pos, '+${it.count} ${c.label.toLowerCase()}'));
+        events.add(const ItemPickedEvent());
+      } else if (it.item == null) {
         floorItems.remove(it);
         var amount = has('pickpocket') ? (it.gold * 1.5).round() : it.gold;
         if (floorMod == FloorMod.shortEpisode) amount = (amount * 1.5).round();
+        if (isEvo('tiefling')) amount = (amount * 1.25).round();
+        if (isEvo('sandwich')) amount = (amount * 1.15).round();
         gold += amount;
         events.add(PickupEvent(it.pos, '+$amount or'));
         events.add(GoldEvent(amount));
         events.add(MessageEvent('Vous ramassez $amount pièces.', MessageKind.good));
       } else if (_addToBag(it.item!)) {
         floorItems.remove(it);
-        if (has('nose') && it.item!.mystery) identified.add(it.item!.effect!);
+        if (_nose && it.item!.mystery) identified.add(it.item!.effect!);
         events.add(const ItemPickedEvent());
         final name = nameOf(it.item!);
         events.add(PickupEvent(it.pos, '+1'));
@@ -1860,21 +2211,43 @@ class Game {
   void _attack(Actor attacker, Actor target, List<GameEvent> events,
       {double power = 1, bool ranged = false, bool sure = false}) {
     final byPlayer = attacker.isPlayer;
+    // Frapper un monstre endormi : embuscade (touche et critique à coup sûr).
+    final sneak = byPlayer && target.asleep;
+    if (target.asleep) _wake(target, events, quiet: true);
+    final dodges = (target.isPlayer && isEvo('ghost')) || target.champion == Champion.ghostly;
+    if (!sneak && dodges && rng.chance(0.25)) {
+      events.add(AttackEvent(
+          attackerId: attacker.id,
+          targetId: target.id,
+          from: attacker.pos,
+          to: target.pos,
+          damage: 0,
+          miss: true,
+          ranged: ranged));
+      events.add(MessageEvent(target.isPlayer
+          ? 'Le coup vous traverse comme un courant d\'air. Avantage des fantômes.'
+          : '${_cap(_the(target))} devient translucide : le coup passe au travers.'));
+      return;
+    }
     final r = resolveAttack(
       attacker,
       target,
       rng,
-      critChance: byPlayer ? critChance : 0.10,
+      critChance: sneak ? 1 : (byPlayer ? critChance : 0.10),
       multiplier: byPlayer && rageTurns > 0 ? 2 : 1,
-      sure: sure,
+      sure: sure || sneak,
     );
-    // Gêné : les coups font moitié moins mal.
     var damage = (r.damage * power).round();
     if (byPlayer && !ranged && !r.miss) {
-      damage += masteryLevel(Mastery.brawl) ~/ 3;
+      damage += masteryLevel(Mastery.brawl) ~/ 3 + comboBonus;
       if (weapon == null && hasPerk(Mastery.brawl, 3)) damage += 2;
+      damage = (damage * _kindMult(target, weapon?.damageKind ?? DamageKind.blunt, events)).round();
     }
+    if (!r.miss && target.cursed > 0) damage = (damage * 1.5).round();
+    if (!r.miss && target.isPlayer && shieldTurns > 0) damage -= 3;
+    // Gêné : les coups font moitié moins mal.
     if (!r.miss && attacker.hasStatus(Status.embarrassed)) damage = (damage / 2).ceil();
+    if (!r.miss && damage < 1) damage = 1;
     events.add(AttackEvent(
       attackerId: attacker.id,
       targetId: target.id,
@@ -1890,8 +2263,25 @@ class Game {
       return;
     }
     target.hp -= damage;
+    if (byPlayer) _hitThisTurn = true;
+    // Un gros coup encaissé casse le rythme (les petits coups, non).
+    if (target.isPlayer && damage >= player.maxHp * 0.15) combo = combo ~/ 2;
+    if (sneak) {
+      sneakAttacks++;
+      show.addHype(5);
+      events.add(MessageEvent('EMBUSCADE ! ${_cap(_the(target))} se réveille avec un critique dans le nez.',
+          MessageKind.good));
+    }
     if (byPlayer && !ranged) _train(Mastery.brawl, weapon == null ? 2 : 1, events);
     _onHitEffects(attacker, target, events);
+    // Champion vampire : il se soigne en frappant.
+    if (!byPlayer && attacker.champion == Champion.vampire && attacker.alive) {
+      final heal = (damage / 2).ceil().clamp(0, attacker.maxHp - attacker.hp);
+      if (heal > 0) {
+        attacker.hp += heal;
+        events.add(HealEvent(attacker.pos, heal));
+      }
+    }
     if (target.monster?.enrage == true && !target.enraged && target.alive && target.hp < target.maxHp / 2) {
       target.enraged = true;
       target.atk = (target.atk * 1.5).round();
@@ -1904,6 +2294,7 @@ class Game {
       if (lifesteal > 0 && player.hp < player.maxHp) {
         final before = player.hp;
         player.hp = (player.hp + lifesteal).clamp(0, player.maxHp);
+        lifeStolen += player.hp - before;
         events.add(HealEvent(player.pos, player.hp - before));
       }
     } else {
@@ -1912,7 +2303,120 @@ class Game {
     if (target.isPlayer && !target.alive) {
       _playerDown(_the(attacker), events, killerName: attacker.name);
     } else if (!target.alive) {
-      _kill(target, attacker, events);
+      if (monsters.contains(target)) _kill(target, attacker, events);
+    }
+    // Champion épineux : le frapper au contact pique.
+    if (byPlayer && !ranged && target.champion == Champion.thorny && !gameOver) {
+      final t = 1 + floor ~/ 3;
+      player.hp -= t;
+      combo = combo ~/ 2;
+      events.add(StatusDamageEvent(player.id, player.pos, t, Status.poison.index));
+      events.add(MessageEvent('Aïe, des épines ! (-$t)', MessageKind.danger));
+      if (player.hp <= 0) _playerDown('des épines', events);
+    }
+    // Homme-Thor : la foudre suit parfois le marteau.
+    if (byPlayer && !ranged && isEvo('thor') && !gameOver && rng.chance(0.2)) _thorStrike(target, events);
+  }
+
+  /// Multiplicateur selon la nature des dégâts (point faible x1,5, résistance x0,5).
+  double _kindMult(Actor target, DamageKind kind, List<GameEvent> events) {
+    final def = target.monster;
+    if (def == null) return 1;
+    final weak = def.weak.contains(kind);
+    if (!weak && !def.resist.contains(kind)) return 1;
+    events.add(WeaknessEvent(target.pos, weak: weak));
+    if (discoveredTraits.add('${def.id}:${weak ? 'w' : 'r'}:${kind.name}')) {
+      events.add(MessageEvent(
+          weak
+              ? 'Point faible découvert : ${kind.label.toLowerCase()} ! ${_cap(_the(target))} déteste ça.'
+              : '${_cap(_the(target))} résiste aux dégâts : ${kind.label.toLowerCase()}. Changez de méthode.',
+          weak ? MessageKind.good : MessageKind.info));
+    }
+    if (weak) {
+      weaknessHits++;
+      return 1.5;
+    }
+    return 0.5;
+  }
+
+  /// Réveille un monstre endormi.
+  void _wake(Actor m, List<GameEvent> events, {bool quiet = false}) {
+    if (!m.asleep) return;
+    m.asleep = false;
+    m.awake = true;
+    m.lastSeenTarget = player.pos;
+    events.add(WakeEvent(m.id, m.pos));
+    if (!quiet) events.add(MessageEvent('${_cap(_the(m))} se réveille en sursaut !', MessageKind.danger));
+  }
+
+  void _thorStrike(Actor from, List<GameEvent> events) {
+    final targets = monsters
+        .where((m) => m.alive && !m.disguised && m != from && visible.contains(m.pos) && m.pos.chebyshev(player.pos) <= 3)
+        .toList();
+    if (targets.isEmpty) return;
+    final t = rng.pick(targets);
+    events.add(SpellEvent('thunder', player.pos, t.pos, 0xFFFEE761));
+    events.add(const MessageEvent('Un éclair jaillit de votre arme !', MessageKind.good));
+    _rangedHit(3 + floor ~/ 2 + playerLevel ~/ 2, t, events, sure: true, kind: DamageKind.magic);
+  }
+
+  /// Explosion (rayon 1) : blesse tout le monde, joueur compris, et fait sauter les barils voisins.
+  void _blast(Pos center, int dmg, List<GameEvent> events, {required String cause, Actor? source}) {
+    events.add(KamikazeEvent(-1, center, exploded: true));
+    for (final v in [player, ...monsters]) {
+      if (v == source || !v.alive || v.disguised || v.pos.chebyshev(center) > 1 || gameOver) continue;
+      if (!v.isPlayer && !monsters.contains(v)) continue;
+      v.hp -= dmg;
+      events.add(StatusDamageEvent(v.id, v.pos, dmg, Status.burn.index));
+      if (v.isPlayer) {
+        combo = combo ~/ 2;
+        if (!v.alive) _playerDown(cause, events);
+      } else if (!v.alive) {
+        _kill(v, player, events);
+      } else {
+        _wake(v, events);
+      }
+    }
+    for (final q in props.where((q) => q.pos.chebyshev(center) <= 1).toList()) {
+      _breakProp(q, events);
+    }
+  }
+
+  /// Casse un décor : bric-à-brac, or, objet, cafard surpris… ou explosion.
+  void _breakProp(Prop p, List<GameEvent> events) {
+    if (!props.remove(p)) return;
+    propsBroken++;
+    events.add(PropBreakEvent(p.pos, p.kind.index));
+    switch (p.kind) {
+      case PropKind.barrel:
+        barrelsExploded++;
+        show.addHype(6);
+        events.add(const MessageEvent('KABOUM ! Le baril explose !', MessageKind.danger));
+        _blast(p.pos, 8 + floor, events, cause: 'un baril explosif');
+      case PropKind.trash:
+        final n = rng.range(1, 3);
+        for (var i = 0; i < n; i++) {
+          _gainMaterial(_junkComponent(), 1, p.pos, events);
+        }
+        events.add(const MessageEvent('Vous fouillez la poubelle. Trésors et odeurs garantis.'));
+      case PropKind.crate:
+        final roll = rng.nextDouble();
+        if (roll < 0.5) {
+          _gainMaterial(_junkComponent(), rng.range(1, 2), p.pos, events);
+          events.add(const MessageEvent('La caisse cède : du bric-à-brac !'));
+        } else if (roll < 0.72) {
+          floorItems.add(FloorItem.gold(rng.range(3, 8) + floor * 2, p.pos));
+          events.add(const MessageEvent('La caisse cède : des pièces roulent par terre.'));
+        } else if (roll < 0.86) {
+          floorItems.add(FloorItem.item(_roll(rollRarity(rng, const [70, 27, 3, 0])), p.pos));
+          events.add(const MessageEvent('La caisse cède : il y avait un objet dedans !', MessageKind.good));
+        } else {
+          final m = _makeMonster(monsterById('cockroach'), p.pos)
+            ..awake = true
+            ..lastSeenTarget = player.pos;
+          monsters.add(m);
+          events.add(const MessageEvent('La caisse cède... et un cafard géant en sort, très vexé.', MessageKind.danger));
+        }
     }
   }
 
@@ -1922,6 +2426,20 @@ class Game {
     final OnHit? effect;
     final double chance;
     if (attacker.isPlayer) {
+      if (fireCoat > 0) {
+        fireCoat--;
+        _applyStatus(target, Status.burn, events);
+        return;
+      }
+      if (venomCoat > 0) {
+        venomCoat--;
+        _applyStatus(target, Status.poison, events);
+        return;
+      }
+      if (isEvo('tiefling') && rng.chance(0.35)) {
+        _applyStatus(target, Status.burn, events);
+        return;
+      }
       effect = weapon?.onHit;
       chance = weapon?.onHitChance ?? 0;
     } else {
@@ -1943,6 +2461,12 @@ class Game {
   /// Applique une altération (sauf immunité). Les boss ne sont jamais étourdis.
   void _applyStatus(Actor a, Status s, List<GameEvent> events) {
     if (a.isPlayer && trinket?.immune == s) return;
+    if (a.isPlayer &&
+        ((s == Status.burn && isEvo('tiefling')) ||
+            (s == Status.poison && isEvo('slime')) ||
+            (s == Status.stun && isEvo('cyborg')))) {
+      return;
+    }
     if (a.isBoss && s == Status.stun) return;
     // +1 : le tour en cours compte, l'effet doit durer jusqu'aux prochains.
     a.statuses[s] = s.turns + 1;
@@ -1994,6 +2518,16 @@ class Game {
 
   /// Le joueur tombe à 0 PV : second souffle éventuel, sinon fin de la run.
   void _playerDown(String cause, List<GameEvent> events, {String? killerName}) {
+    if (gameOver) return;
+    if (isEvo('angel') && !_angelSaved) {
+      _angelSaved = true;
+      player.hp = 1;
+      show.addHype(12);
+      events.add(const MessageEvent('Vos ailes en kit se déploient in extremis : vous survivez à 1 PV !',
+          MessageKind.good));
+      _unlock('angel_save', events);
+      return;
+    }
     if (has('second_wind') && !_secondWindUsed) {
       _secondWindUsed = true;
       player.hp = 1;
@@ -2029,7 +2563,7 @@ class Game {
     }
     if (victim.isBoss) {
       _gainMaterial(Component.crystal, 3, victim.pos, events);
-    } else if (rng.chance(0.2)) {
+    } else if (rng.chance(0.3)) {
       _gainMaterial(dropOf(id), 1, victim.pos, events);
     }
     if (victim.isBoss) {
@@ -2038,6 +2572,25 @@ class Game {
       _gainBox(BoxTier.argent, 'Butin de la mimique', events);
     } else if (rng.chance(0.25)) {
       floorItems.add(FloorItem.gold(rng.range(2, 6) + floor, victim.pos));
+    }
+    final champ = victim.champion;
+    if (champ != null) {
+      championKills++;
+      show.addHype(6);
+      floorItems.add(FloorItem.gold(10 + floor * 3, victim.pos));
+      if (rng.chance(0.5)) floorItems.add(FloorItem.item(_roll(rollRarity(rng, const [30, 50, 18, 2])), victim.pos));
+      events.add(MessageEvent('Champion ${victim.monster!.feminine ? champ.fem : champ.masc} vaincu ! Il laisse un joli butin.',
+          MessageKind.good));
+      if (champ == Champion.explosive) {
+        events.add(const MessageEvent('... et il explose en tombant. Évidemment.', MessageKind.danger));
+        _blast(victim.pos, 5 + floor, events, cause: 'un champion explosif', source: victim);
+      }
+    }
+    if (isEvo('slime') && _slimeBonus < 25) {
+      _slimeBonus++;
+      baseMaxHp++;
+      _recalcStats();
+      player.hp++;
     }
     if (victim.elite) {
       _gainBox(BoxTier.or, 'Monstre vedette', events);
@@ -2048,6 +2601,7 @@ class Game {
     }
     var gained = victim.monster!.xp + floor - 1;
     if (victim.elite) gained *= 3;
+    if (champ != null) gained *= 2;
     if (floorMod == FloorMod.doubleXp) gained *= 2;
     _gainXp(gained, events);
   }
@@ -2084,8 +2638,99 @@ class Game {
       events.add(LevelUpEvent(playerLevel));
       events.add(MessageEvent('Niveau $playerLevel ! PV max ${player.maxHp}, attaque ${player.atk}.', MessageKind.good));
       _say(MaestroLines.levelUp, events);
-      _gainBox(BoxTier.bronze, 'Montée de niveau', events);
+      if (playerLevel.isEven) {
+        _gainBox(BoxTier.bronze, 'Montée de niveau', events);
+      } else {
+        _gainMaterial(_junkComponent(), 2, player.pos, events);
+      }
+      if (playerLevel >= evolutionLevel && evolution == null && pendingEvolution == null) {
+        pendingEvolution = _evolutionOffers();
+        events.add(const EvolutionEvent());
+        events.add(const MessageEvent(
+            'ÉVOLUTION ! La production vous propose une transformation. Le public vote, vous signez.',
+            MessageKind.maestro));
+      }
     }
+  }
+
+  // ================================================================ évolution
+
+  /// Trois évolutions : les deux qui collent le mieux à la run, plus un joker du public.
+  List<EvolutionOffer> _evolutionOffers() {
+    int k(String id) => _killsById[id] ?? 0;
+    int x(Mastery m) => masteryXpOf(m);
+    final rats = k('rat') + k('cockroach');
+    final slimes = k('slime') + k('fatberg');
+    final scores = <String, (double, String)>{
+      'thor': (x(Mastery.brawl) + heavyHits * 3.0, 'Vous cognez fort : $heavyHits coup(s) lourd(s).'),
+      'angel': (questsDone * 14.0 + (_sins == 0 ? 6 : 0), '$questsDone quête(s) accomplie(s), casier presque vierge.'),
+      'tiefling': (_sins * 6.0, '$_sins petit(s) péché(s) relevé(s) par la régie.'),
+      'alchemist': (potionsDrunk * 4.0 + x(Mastery.alchemy), '$potionsDrunk breuvage(s) avalé(s) sans hésiter.'),
+      'smith': (x(Mastery.forge) + upgradesDone * 5.0, '$upgradesDone amélioration(s) à la forge.'),
+      'mage': (x(Mastery.magic) + spellsCast * 4.0, '$spellsCast sort(s) lancé(s), baguette fumante.'),
+      'slime': (slimes * 6.0, '$slimes gelée(s) vaincue(s). Vous êtes ce que vous mangez.'),
+      'ratman': (rats * 4.0, '$rats rongeur(s) et cafard(s) éliminé(s). Ils vous respectent.'),
+      'star': (skillUses * 5.0 + show.hype / 4, '$skillUses numéro(s) de pouvoir, hype à ${show.hype.round()}.'),
+      'cyborg': (dismantled * 4.0 + x(Mastery.crafting), '$dismantled objet(s) démonté(s) pièce par pièce.'),
+      'ghost': (trapsSpotted * 5.0 + sneakAttacks * 5.0, '$sneakAttacks embuscade(s), $trapsSpotted piège(s) repéré(s).'),
+      'cartknight': (x(Mastery.guard) + parries * 3.0 + shoves * 2.0, '$parries parade(s), $shoves bousculade(s).'),
+      'elf': (x(Mastery.shooting) + shotsFired * 1.5, '$shotsFired tir(s) à distance.'),
+      'gnome': (5.0, 'Le public a voté. Personne ne sait pourquoi.'),
+      'sandwich': (sponsorGifts * 10.0 + shopBuys * 4.0, '$sponsorGifts colis de sponsor, $shopBuys achat(s).'),
+      'vampire': (lifeStolen * 1.5 + kills * 0.5, '$lifeStolen PV volés, $kills victime(s).'),
+    };
+    final ranked = evolutionDefs.toList()..sort((a, b) => scores[b.id]!.$1.compareTo(scores[a.id]!.$1));
+    final top = ranked.take(2).toList();
+    final rest = ranked.skip(2).toList();
+    final joker = rng.pick(rest);
+    return [
+      for (final d in top) EvolutionOffer(d, scores[d.id]!.$2),
+      EvolutionOffer(joker, 'Choix surprise du public. ${scores[joker.id]!.$2}', wildcard: true),
+    ];
+  }
+
+  /// Le joueur choisit son évolution (ne consomme pas de tour). Événements dans [freeEvents].
+  bool chooseEvolution(int index) {
+    final offers = pendingEvolution;
+    if (offers == null || index < 0 || index >= offers.length) return false;
+    commands.add('v:$index');
+    pendingEvolution = null;
+    freeEvents.clear();
+    _evolve(offers[index].def, freeEvents);
+    show.onEvents(freeEvents, turn);
+    return true;
+  }
+
+  void _evolve(EvolutionDef d, List<GameEvent> events) {
+    evolution = d;
+    baseAtk += d.atk;
+    baseDef += d.def;
+    baseMaxHp += d.maxHp;
+    player.sprite = d.sprite;
+    for (final s in d.spells) {
+      if (!knownSpells.contains(s)) knownSpells.add(s);
+    }
+    switch (d.id) {
+      case 'star':
+        show.hypeMult = 1.5;
+      case 'sandwich':
+        show.sponsorMult = 2;
+      case 'alchemist':
+        for (final p in mysteryPotions) {
+          identified.add(p.effect!);
+        }
+      case 'cartknight':
+        break;
+    }
+    _recalcStats();
+    player.hp = player.maxHp;
+    mana = maxMana;
+    show.addHype(20);
+    events.add(EvolvedEvent(d.id));
+    events.add(MessageEvent('Vous devenez : ${d.name} !', MessageKind.good));
+    _unlock('evolved', events);
+    _unlock('evo_${d.id}', events);
+    _checkAchievements(events);
   }
 
   // ================================================================ succès
@@ -2095,7 +2740,20 @@ class Game {
     final a = achievementById(id);
     events.add(AchievementEvent(id));
     events.add(MessageEvent('SUCCÈS : ${a.name} !', MessageKind.good));
-    _gainBox(a.reward, a.name, events);
+    final box = a.reward;
+    if (box != null) _gainBox(box, a.name, events);
+    if (a.gold > 0) {
+      gold += a.gold;
+      events.add(GoldEvent(a.gold));
+      events.add(PickupEvent(player.pos, '+${a.gold} or'));
+    }
+    if (a.hype > 0) show.addHype(a.hype);
+    final item = a.item;
+    if (item != null) {
+      final d = itemById(item);
+      if (!_addToBag(d)) floorItems.add(FloorItem.item(d, player.pos));
+      events.add(MessageEvent('Récompense : ${d.name}.', MessageKind.good));
+    }
   }
 
   void _checkAchievements(List<GameEvent> events) {
@@ -2118,6 +2776,58 @@ class Game {
       _unlock('carnage', events);
     }
     if (!unlocked.contains('tourist') && explored.containsAll(_floorWalkable)) _unlock('tourist', events);
+    if (bestCombo >= 5) _unlock('combo5', events);
+    if (bestCombo >= 10) _unlock('combo10', events);
+    if (sneakAttacks >= 1) _unlock('sneaky', events);
+    if (sneakAttacks >= 8) _unlock('ninja', events);
+    if (championKills >= 1) _unlock('champion', events);
+    if (championKills >= 5) _unlock('champion5', events);
+    if (barrelsExploded >= 1) _unlock('boom', events);
+    if (barrelsExploded >= 5) _unlock('demolition', events);
+    if (weaknessHits >= 10) _unlock('weakspot', events);
+    if (propsBroken >= 15) _unlock('crate_breaker', events);
+    if (_chargerCrashed) _unlock('bullfighter', events);
+    if (spellsCast >= 1) _unlock('first_spell', events);
+    if (spellsCast >= 20) _unlock('archmage', events);
+    if (knownSpells.length >= 5) _unlock('spellbook', events);
+    if (itemUpgrades.values.any((v) => v >= 5)) _unlock('forge5', events);
+    if (masteryLevel(Mastery.forge) >= 4) _unlock('forge_lvl', events);
+    if (masteryLevel(Mastery.alchemy) >= 4) _unlock('alchemy_lvl', events);
+    if (masteryLevel(Mastery.crafting) >= 4) _unlock('tinker_lvl', events);
+    if (masteryLevel(Mastery.magic) >= 4) _unlock('magic_lvl', events);
+    if (junkCollected >= 40) _unlock('junk_collector', events);
+    if (crafted >= 20) _unlock('crafted20', events);
+    final gear = [weapon, trinket, ranged];
+    if (gear.any((g) => g != null && g.id.contains('~'))) _unlock('suffix', events);
+    if (gear.any((g) => g != null && g.rarity == Rarity.legendaire)) _unlock('legendary', events);
+    if (seenMonsters.length >= 15) _unlock('naturalist', events);
+    if (seenMonsters.length >= 30) _unlock('zoologist', events);
+    if (gold >= 300) _unlock('rich300', events);
+    if (playerLevel >= 8) _unlock('level8', events);
+    if (floor >= 10) _unlock('floor10', events);
+    if (floor >= 6 && potionsDrunk == 0) _unlock('teetotal', events);
+  }
+
+  /// Fin de l'action du joueur : le combo monte s'il a touché, retombe après deux tours à vide.
+  void _updateCombo(PlayerAction action, List<GameEvent> events) {
+    if (_hitThisTurn) {
+      combo++;
+      _comboGrace = 1;
+      if (combo > bestCombo) bestCombo = combo;
+      final style = action.runtimeType.toString();
+      if (combo >= 2) {
+        events.add(ComboEvent(combo));
+        // Varier les coups plaît davantage au public.
+        show.addHype(style != _lastStyle ? 1.5 + combo * 0.3 : 0.5);
+      }
+      _lastStyle = style;
+    } else if (combo > 0) {
+      if (_comboGrace > 0) {
+        _comboGrace--;
+      } else {
+        combo = 0;
+      }
+    }
   }
 
   // ================================================================ IA
@@ -2125,47 +2835,135 @@ class Game {
   void _monstersTurn(List<GameEvent> events) {
     for (final m in List<Actor>.of(monsters)) {
       if (gameOver) return;
-      if (!m.alive || m.disguised) continue;
-      if (m.hasStatus(Status.stun)) continue;
-      if (m.isBoss && m.awake) _bossSummon(m, events);
-      final sees = visible.contains(m.pos);
-      if (sees) {
-        m.awake = true;
-        m.lastSeenTarget = player.pos;
+      if (!m.alive || m.disguised || !monsters.contains(m)) continue;
+      if (m.cursed > 0) m.cursed--;
+      if (m.champion == Champion.regen && m.hp < m.maxHp) {
+        final h = (1 + m.maxHp ~/ 25).clamp(0, m.maxHp - m.hp);
+        m.hp += h;
       }
-      if (!m.awake) continue;
-
-      final behavior = m.monster!.behavior;
-      if (behavior == Behavior.slow && turn.isOdd) continue;
-      if (behavior == Behavior.erratic && rng.chance(0.5)) {
-        _randomStep(m, events);
+      if (m.asleep) {
+        _maybeWake(m, events);
         continue;
       }
-      if (_tacticalTurn(m, behavior, sees, events)) continue;
-
-      if (m.pos.isAdjacent4(player.pos)) {
-        _monsterMelee(m, events);
-        continue;
+      _monsterAct(m, events);
+      // Champion rapide : une action de plus un tour sur deux.
+      if (m.champion == Champion.swift && turn.isEven && m.alive && monsters.contains(m) && !gameOver) {
+        _monsterAct(m, events);
       }
-      m.windup = false;
-
-      final goal = m.lastSeenTarget;
-      if (goal == null) {
-        m.awake = false;
-        continue;
-      }
-      final path = findPath(level.tiles, m.pos, goal, (p) => isFree(p), allowBlockedGoal: true);
-      if (path == null || path.isEmpty) {
-        m.lastSeenTarget = null;
-        continue;
-      }
-      final next = path.first;
-      if (isFree(next)) {
-        events.add(MoveEvent(m.id, m.pos, next));
-        m.pos = next;
-      }
-      if (m.pos == goal && !sees) m.lastSeenTarget = null;
     }
+  }
+
+  /// Un dormeur en vue peut se réveiller (plus le joueur est proche, plus c'est probable).
+  void _maybeWake(Actor m, List<GameEvent> events) {
+    if (!visible.contains(m.pos) || isEvo('ghost')) return;
+    final d = m.pos.chebyshev(player.pos);
+    final chance = d <= 1 ? 0.5 : (d <= 3 ? 0.25 : 0.06);
+    if (rng.chance(chance)) _wake(m, events);
+  }
+
+  bool _ratLike(Actor m) => const {'rat', 'cockroach'}.contains(m.monster!.id);
+
+  void _monsterAct(Actor m, List<GameEvent> events) {
+    if (m.hasStatus(Status.stun)) {
+      m.chargeDir = null;
+      return;
+    }
+    // Rat-garou : les rongeurs ne s'en prennent plus à vous (sauf si vous les avez blessés).
+    if (isEvo('ratman') && _ratLike(m) && m.hp >= m.maxHp) return;
+    if (m.isBoss && m.awake) _bossSummon(m, events);
+    final sees = visible.contains(m.pos);
+    if (sees) {
+      m.awake = true;
+      m.lastSeenTarget = player.pos;
+    }
+    if (!m.awake) return;
+
+    final behavior = m.monster!.behavior;
+    if (behavior == Behavior.slow && turn.isOdd) return;
+    if (behavior == Behavior.erratic && rng.chance(0.5)) {
+      _randomStep(m, events);
+      return;
+    }
+    if (_tacticalTurn(m, behavior, sees, events)) return;
+
+    if (m.pos.isAdjacent4(player.pos)) {
+      _monsterMelee(m, events);
+      return;
+    }
+    m.windup = false;
+
+    final goal = m.lastSeenTarget;
+    if (goal == null) {
+      m.awake = false;
+      return;
+    }
+    final path = findPath(level.tiles, m.pos, goal, (p) => isFree(p), allowBlockedGoal: true);
+    if (path == null || path.isEmpty) {
+      m.lastSeenTarget = null;
+      return;
+    }
+    final next = path.first;
+    if (isFree(next)) {
+      events.add(MoveEvent(m.id, m.pos, next));
+      m.pos = next;
+    }
+    if (m.pos == goal && !sees) m.lastSeenTarget = null;
+  }
+
+  /// Charge d'un fonceur : il file tout droit jusqu'au joueur… ou jusqu'au mur.
+  void _charge(Actor m, List<GameEvent> events) {
+    final dir = m.chargeDir!;
+    m.chargeDir = null;
+    m.chargeCooldown = 3;
+    final start = m.pos;
+    void moved() {
+      if (m.pos != start) events.add(MoveEvent(m.id, start, m.pos));
+    }
+
+    for (var i = 0; i < 6; i++) {
+      final next = m.pos + dir.delta;
+      if (next == player.pos) {
+        moved();
+        if (_parrying) {
+          parries++;
+          events.add(AttackEvent(attackerId: m.id, targetId: player.id, from: m.pos, to: player.pos, damage: 0, miss: true));
+          events.add(MessageEvent('PARADE ! Vous esquivez la charge et contre-attaquez ${_the(m)}.',
+              MessageKind.good));
+          show.addHype(6);
+          _attack(player, m, events, power: 1.2, sure: true);
+          if (m.alive) _applyStatus(m, Status.stun, events);
+        } else {
+          _attack(m, player, events, power: 1.8);
+        }
+        return;
+      }
+      final other = monsterAt(next);
+      final prop = propAt(next);
+      if (other != null || !level.walkable(next) || chestAt(next) != null || featureAt(next) != null || prop != null) {
+        moved();
+        final dmg = 3 + floor ~/ 2;
+        m.hp -= dmg;
+        events.add(StatusDamageEvent(m.id, m.pos, dmg, Status.stun.index));
+        events.add(MessageEvent('${_cap(_the(m))} fonce dans le décor. BOUM. Il voit des étoiles.', MessageKind.good));
+        _chargerCrashed = true;
+        show.addHype(5);
+        if (other != null) {
+          other.hp -= dmg;
+          events.add(StatusDamageEvent(other.id, other.pos, dmg, Status.stun.index));
+          if (!other.alive && monsters.contains(other)) _kill(other, player, events);
+        }
+        if (prop != null) _breakProp(prop, events);
+        if (m.alive) {
+          _applyStatus(m, Status.stun, events);
+          m.statuses[Status.stun] = 3;
+        } else if (monsters.contains(m)) {
+          _kill(m, player, events);
+        }
+        return;
+      }
+      m.pos = next;
+    }
+    moved();
   }
 
   /// Comportements spéciaux. Vrai si le monstre a agi (sinon : comportement normal).
@@ -2206,6 +3004,30 @@ class Game {
         if (dist <= 1) return _retreat(m, events);
         // Reste en retrait derrière ses alliés.
         return sees && dist <= 3;
+      case Behavior.charger:
+        if (m.chargeDir != null) {
+          _charge(m, events);
+          return true;
+        }
+        if (m.chargeCooldown > 0) {
+          m.chargeCooldown--;
+          return false;
+        }
+        if (!sees || dist < 2 || dist > 5) return false;
+        final dx = player.pos.x - m.pos.x;
+        final dy = player.pos.y - m.pos.y;
+        if (dx != 0 && dy != 0) return false;
+        final dir = Dir.fromDelta(Pos(dx.sign, dy.sign));
+        if (dir == null) return false;
+        var p = m.pos + dir.delta;
+        while (p != player.pos) {
+          if (!isFree(p)) return false;
+          p = p + dir.delta;
+        }
+        m.chargeDir = dir;
+        events.add(MessageEvent('${_cap(_the(m))} gratte le sol et baisse la tête... ÇA VA CHARGER ! Sortez de sa ligne.',
+            MessageKind.danger));
+        return true;
       default:
         return false;
     }
@@ -2242,6 +3064,7 @@ class Game {
 
   void _gainMaterial(Component c, int n, Pos pos, List<GameEvent> events) {
     materials[c] = materialCount(c) + n;
+    junkCollected += n;
     events.add(PickupEvent(pos, '+$n ${c.label.toLowerCase()}'));
   }
 
@@ -2249,6 +3072,9 @@ class Game {
   Map<Component, int> dismantleYield(ItemDef d) => baseYield(d);
 
   /// Démonte un objet du sac (gratuit, sans tour). Faux si impossible.
+  /// Niveau d'amélioration maximal (forge 7 : +7, Forgeron : +8).
+  int get upgradeCap => isEvo('smith') ? 8 : (hasPerk(Mastery.forge, 7) ? 7 : maxUpgrade);
+
   bool dismantle(String itemId) {
     final inv = _inv(itemId);
     if (inv == null || gameOver) return false;
@@ -2266,6 +3092,11 @@ class Game {
       materials[c] = materialCount(c) + n + extra;
       if (extra > 0) freeEvents.add(PickupEvent(player.pos, '+1 ${c.label.toLowerCase()} (bonus)'));
     });
+    if (isEvo('cyborg')) {
+      final c = yields.keys.first;
+      materials[c] = materialCount(c) + 1;
+    }
+    junkCollected += yields.values.fold(0, (a, b) => a + b);
     dismantled++;
     _train(Mastery.crafting, 1, freeEvents);
     _checkAchievements(freeEvents);
@@ -2288,20 +3119,26 @@ class Game {
     }
     final target = upgradeTarget(slot);
     final level = target == null ? 0 : plusOf(target);
-    final discount = hasPerk(Mastery.crafting, 4) ? 0.75 : 1.0;
+    final discount = isEvo('smith') ? 0.6 : (hasPerk(Mastery.forge, 4) ? 0.75 : 1.0);
     return {for (final e in r.inputs.entries) e.key: (e.value * (level + 1) * discount).ceil()};
   }
 
   /// Raison pour laquelle on ne peut pas fabriquer [r], ou null si c'est possible.
   String? whyNotCraft(Recipe r) {
+    final lvl = masteryLevel(r.branch.mastery);
+    if (lvl < r.level) return '${r.branch.mastery.label} niveau ${r.level} requis (vous : $lvl).';
     final slot = r.upgrade;
-    if (slot != null) {
+    if (r.spell != null) {
+      if (knownSpells.contains(r.spell)) return 'Vous connaissez déjà ce sort.';
+    } else if (slot != null) {
       final target = upgradeTarget(slot);
       if (target == null) return "Il faut d'abord équiper un objet à améliorer.";
-      if (plusOf(target) >= maxUpgrade) return '${target.name} est déjà au maximum (+$maxUpgrade).';
+      if (plusOf(target) >= upgradeCap) return '${target.name} est déjà au maximum (+$upgradeCap).';
     } else {
       final out = itemById(r.output!);
-      if (bagFull && _inv(out.id) == null) return 'Sac plein : faites de la place.';
+      if (bagFull && _inv(out.id) == null && !(r.branch == Branch.forge && isEvo('smith'))) {
+        return 'Sac plein : faites de la place.';
+      }
     }
     for (final e in recipeCost(r).entries) {
       if (materialCount(e.key) < e.value) return 'Il manque : ${e.key.label} (${materialCount(e.key)}/${e.value}).';
@@ -2312,19 +3149,42 @@ class Game {
   void _craft(Recipe r, List<GameEvent> events) {
     recipeCost(r).forEach((c, n) => materials[c] = materialCount(c) - n);
     crafted++;
-    _train(Mastery.crafting, 2, events);
+    _train(r.branch.mastery, 2, events);
     final slot = r.upgrade;
-    if (slot != null) {
+    final spell = r.spell;
+    if (spell != null) {
+      knownSpells.add(spell);
+      final sp = spellById(spell);
+      events.add(SpellEvent(spell, player.pos, player.pos, sp.color));
+      events.add(MessageEvent('Grimoire : vous apprenez « ${sp.name} » (${castCost(sp)} mana).', MessageKind.good));
+    } else if (slot != null) {
       final target = upgradeTarget(slot)!;
       itemUpgrades[target.id] = plusOf(target) + 1;
+      upgradesDone++;
       _recalcStats();
       events.add(PickupEvent(player.pos, '+1'));
-      events.add(MessageEvent('Atelier : ${nameOf(target)} !', MessageKind.good));
+      events.add(MessageEvent('Forge : ${nameOf(target)} !', MessageKind.good));
     } else {
-      final out = itemById(r.output!);
-      _addToBag(out);
-      events.add(PickupEvent(player.pos, '+1'));
-      events.add(MessageEvent('Atelier : vous fabriquez ${r.name}.', MessageKind.good));
+      var out = itemById(r.output!);
+      if (r.branch == Branch.forge && isEvo('smith') && out.equippable) {
+        out = withSuffix(out, rng.pick(suffixesFor(out)));
+      }
+      var copies = 1;
+      if (r.branch == Branch.tinker &&
+          hasPerk(Mastery.crafting, 4) &&
+          (out.kind == ItemKind.ammo || out.kind == ItemKind.throwable)) {
+        copies = 2;
+      }
+      if (r.branch == Branch.alchemy &&
+          ((hasPerk(Mastery.alchemy, 7) && rng.chance(1 / 3)) || (isEvo('alchemist') && rng.chance(0.4)))) {
+        copies = 2;
+      }
+      for (var i = 0; i < copies; i++) {
+        if (!_addToBag(out)) floorItems.add(FloorItem.item(out, player.pos));
+      }
+      events.add(PickupEvent(player.pos, copies > 1 ? 'x2 !' : '+1'));
+      events.add(MessageEvent('${r.branch.label} : ${nameOf(out)}${copies > 1 ? ' (en double !)' : ''}.',
+          MessageKind.good));
     }
     if (rng.chance(0.15)) {
       events.add(const MessageEvent("Du fait main ! Le public adore l'artisanat. Moi, je m'endors.",
@@ -2353,10 +3213,12 @@ class Game {
       events.add(AttackEvent(attackerId: m.id, targetId: player.id, from: m.pos, to: player.pos, damage: 0, miss: true));
       events.add(MessageEvent('PARADE ! Vous bloquez ${_the(m)} et ripostez.', MessageKind.good));
       show.addHype(power > 1 ? 6 : 3);
+      parries++;
       _train(Mastery.guard, 2, events);
       _questStunt(Stunt.parry, events);
       final strong = hasPerk(Mastery.guard, 6);
-      _attack(player, m, events, power: (power > 1 ? 1.0 : 0.6) + (strong ? 0.4 : 0), sure: true);
+      final riposte = ((power > 1 ? 1.0 : 0.6) + (strong ? 0.4 : 0)) * (isEvo('cartknight') ? 2 : 1);
+      _attack(player, m, events, power: riposte, sure: true);
       if (power > 1 && m.alive) _applyStatus(m, Status.stun, events);
       return;
     }
@@ -2370,11 +3232,19 @@ class Game {
       return;
     }
     final start = m.pos;
-    for (var i = 0; i < 2; i++) {
+    final knight = isEvo('cartknight');
+    if (m.asleep) _wake(m, events, quiet: true);
+    for (var i = 0; i < (knight ? 3 : 2); i++) {
       final next = m.pos + dir.delta;
       final other = monsterAt(next);
-      if (other != null || !level.walkable(next) || chestAt(next) != null || featureAt(next) != null) {
-        final dmg = 3 + floor ~/ 2;
+      final prop = propAt(next);
+      if (other != null ||
+          !level.walkable(next) ||
+          chestAt(next) != null ||
+          featureAt(next) != null ||
+          prop != null) {
+        final dmg = (3 + floor ~/ 2) * (knight ? 2 : 1);
+        if (prop != null) _breakProp(prop, events);
         m.hp -= dmg;
         events.add(StatusDamageEvent(m.id, m.pos, dmg, Status.stun.index));
         if (other != null) {
@@ -2399,17 +3269,28 @@ class Game {
 
   /// Tir ou lancer du joueur sur [target].
   void _rangedHit(int atk, Actor target, List<GameEvent> events,
-      {OnHit? onHit, double chance = 0, double crit = 0, bool sure = false}) {
-    final hit = sure || rng.chance(0.85);
+      {OnHit? onHit,
+      double chance = 0,
+      double crit = 0,
+      bool sure = false,
+      DamageKind kind = DamageKind.pierce}) {
+    if (!target.alive || !monsters.contains(target)) return;
+    final sneak = target.asleep;
+    if (target.asleep) _wake(target, events, quiet: true);
+    final ghostDodge = !sneak && target.champion == Champion.ghostly && rng.chance(0.25);
+    final hit = !ghostDodge && (sure || sneak || rng.chance(0.85));
     var dmg = 0;
     var isCrit = false;
     if (hit) {
-      dmg = atk + rng.range(0, (atk / 2).ceil()) - target.def;
+      dmg = atk + comboBonus + rng.range(0, (atk / 2).ceil()) - target.def;
       if (dmg < 1) dmg = 1;
-      isCrit = rng.chance(critChance + crit);
+      isCrit = sneak || rng.chance(critChance + crit);
       if (isCrit) dmg *= 2;
       if (rageTurns > 0) dmg *= 2;
+      dmg = (dmg * _kindMult(target, kind, events)).round();
+      if (target.cursed > 0) dmg = (dmg * 1.5).round();
       if (player.hasStatus(Status.embarrassed)) dmg = (dmg / 2).ceil();
+      if (dmg < 1) dmg = 1;
     }
     events.add(AttackEvent(
         attackerId: player.id,
@@ -2425,7 +3306,13 @@ class Game {
       return;
     }
     target.hp -= dmg;
+    _hitThisTurn = true;
     if (isCrit) crits++;
+    if (sneak) {
+      sneakAttacks++;
+      show.addHype(4);
+      events.add(MessageEvent('TIR EMBUSQUÉ ! ${_cap(_the(target))} ne l\'a pas vu venir.', MessageKind.good));
+    }
     events.add(MessageEvent('Touché : ${_the(target)} ($dmg).${isCrit ? ' CRITIQUE !' : ''}'));
     if (!target.alive) {
       _questStunt(Stunt.rangedKill, events);
@@ -2439,8 +3326,11 @@ class Game {
 
   /// Intention affichée au-dessus d'un monstre (ce qu'il fera si le joueur ne bouge pas).
   MonsterIntent intentOf(Actor m) {
-    if (!m.alive || m.disguised || !m.awake) return MonsterIntent.none;
+    if (!m.alive || m.disguised) return MonsterIntent.none;
+    if (m.asleep) return MonsterIntent.sleep;
+    if (!m.awake) return MonsterIntent.none;
     if (m.hasStatus(Status.stun)) return MonsterIntent.sleep;
+    if (m.chargeDir != null) return MonsterIntent.charge;
     final def = m.monster!;
     final dist = m.pos.chebyshev(player.pos);
     final adjacent = m.pos.isAdjacent4(player.pos);
@@ -2585,6 +3475,7 @@ class Game {
         if (target == null) return 'Aucun monstre en vue à soudoyer.';
         if (gold < cost) return 'Il faut $cost pièces pour soudoyer quelqu\'un. Vous êtes trop pauvre pour être corrompu.';
         gold -= cost;
+        _sins += 3;
         monsters.remove(target);
         events.add(PickupEvent(target.pos, '-$cost or'));
         events.add(MessageEvent('${_cap(_the(target))} empoche $cost pièces et quitte le plateau en sifflotant.',
@@ -2624,6 +3515,111 @@ class Game {
     return null;
   }
 
+  /// Effet d'un sort. Renvoie un message d'échec (rien ne se passe, pas de mana dépensée) ou null.
+  String? _cast(SpellDef s, Actor? target, List<GameEvent> events) {
+    final power = 4 + floor + masteryLevel(Mastery.magic) ~/ 2 + playerLevel ~/ 2 + (isEvo('mage') ? 3 : 0);
+    switch (s.id) {
+      case 'blink':
+        final dist = distanceMap(level.tiles, player.pos, isFree);
+        final threats = monsters.where((m) => !m.disguised && m.pos.chebyshev(player.pos) <= 7).toList();
+        Pos? best;
+        var bestScore = -1;
+        for (final e in dist.entries) {
+          if (e.value < 2 || e.value > 7) continue;
+          final score = threats.isEmpty
+              ? e.value
+              : threats.map((m) => m.pos.manhattan(e.key)).reduce((a, b) => a < b ? a : b);
+          if (score > bestScore) {
+            bestScore = score;
+            best = e.key;
+          }
+        }
+        if (best == null) return 'Pas de place pour se téléporter. Le stagiaire refuse.';
+        events.add(SpellEvent(s.id, player.pos, best, s.color));
+        events.add(MoveEvent(player.id, player.pos, best));
+        player.pos = best;
+        _collect(events);
+        events.add(const MessageEvent('POUF ! Téléportation réussie. Il manque un peu de vous, mais rien d\'important.',
+            MessageKind.good));
+      case 'heal':
+        if (player.hp >= player.maxHp && !player.hasStatus(Status.poison)) return 'Vous êtes déjà en pleine forme.';
+        final before = player.hp;
+        player.hp = (player.hp + (player.maxHp * 0.25).round()).clamp(0, player.maxHp);
+        player.statuses.remove(Status.poison);
+        events.add(SpellEvent(s.id, player.pos, player.pos, s.color));
+        if (player.hp > before) events.add(HealEvent(player.pos, player.hp - before));
+        events.add(const MessageEvent('Premiers secours : pansement magique, bisou sur le bobo.', MessageKind.good));
+      case 'shield':
+        shieldTurns = 8;
+        events.add(SpellEvent(s.id, player.pos, player.pos, s.color));
+        events.add(const MessageEvent('Bouclier en carton : -3 dégâts par coup pendant 8 tours.', MessageKind.good));
+      case 'meteor':
+        final targets = monsters.where((m) => m.alive && !m.disguised && visible.contains(m.pos)).toList();
+        if (targets.isEmpty) return 'Aucun monstre en vue. Les paillettes, ça ne se gâche pas.';
+        events.add(SpellEvent(s.id, player.pos, player.pos, s.color));
+        for (final v in targets) {
+          _rangedHit((power * 0.8).round(), v, events, sure: true, kind: DamageKind.magic);
+          if (v.alive && monsters.contains(v)) _applyStatus(v, Status.embarrassed, events);
+        }
+        show.addHype(8);
+      case 'thunder':
+        final targets = monsters.where((m) => m.alive && !m.disguised && m.pos.chebyshev(player.pos) <= 1).toList();
+        if (targets.isEmpty) return 'Personne autour de vous à foudroyer.';
+        events.add(SpellEvent(s.id, player.pos, player.pos, s.color));
+        for (final v in targets) {
+          _rangedHit(power, v, events, sure: true, kind: DamageKind.magic);
+          if (v.alive && monsters.contains(v)) _applyStatus(v, Status.stun, events);
+        }
+      case 'fireball':
+        final c = target!.pos;
+        events.add(SpellEvent(s.id, player.pos, c, s.color));
+        for (final v in List<Actor>.of(monsters)) {
+          if (!v.alive || v.disguised || v.pos.chebyshev(c) > 1) continue;
+          _rangedHit(power, v, events, sure: true, kind: DamageKind.fire);
+          if (v.alive && monsters.contains(v) && rng.chance(0.6)) _applyStatus(v, Status.burn, events);
+        }
+        events.add(KamikazeEvent(-1, c, exploded: true));
+        for (final q in props.where((q) => q.pos.chebyshev(c) <= 1).toList()) {
+          _breakProp(q, events);
+        }
+      case 'frost':
+        final t = target!;
+        events.add(SpellEvent(s.id, player.pos, t.pos, s.color));
+        _rangedHit((power * 0.8).round(), t, events, sure: true, kind: DamageKind.magic);
+        if (t.alive && monsters.contains(t) && !t.isBoss) {
+          _applyStatus(t, Status.stun, events);
+          t.statuses[Status.stun] = 3;
+        }
+      case 'lightning':
+        var t = target!;
+        var from = player.pos;
+        final hit = <Actor>{};
+        for (var i = 0; i < 3; i++) {
+          events.add(SpellEvent(s.id, from, t.pos, s.color));
+          hit.add(t);
+          from = t.pos;
+          _rangedHit(i == 0 ? power : (power * 0.7).round(), t, events, sure: true, kind: DamageKind.magic);
+          Actor? next;
+          for (final m in monsters) {
+            if (!m.alive || m.disguised || hit.contains(m) || m.pos.chebyshev(from) > 3) continue;
+            if (next == null || m.pos.manhattan(from) < next.pos.manhattan(from)) next = m;
+          }
+          if (next == null) break;
+          t = next;
+        }
+      case 'curse':
+        final t = target!;
+        events.add(SpellEvent(s.id, player.pos, t.pos, s.color));
+        _applyStatus(t, Status.poison, events);
+        _applyStatus(t, Status.embarrassed, events);
+        t.cursed = 10;
+        _wake(t, events);
+        events.add(MessageEvent('${_cap(_the(t))} est convoqué à une réunion sans fin : +50 % de dégâts subis.',
+            MessageKind.good));
+    }
+    return null;
+  }
+
   /// Les boss appellent régulièrement des renforts.
   void _bossSummon(Actor b, List<GameEvent> events) {
     final def = b.monster!;
@@ -2657,6 +3653,9 @@ class Game {
       level.tiles.inBounds,
     );
     explored.addAll(visible);
+    for (final m in monsters) {
+      if (!m.disguised && visible.contains(m.pos)) seenMonsters.add(m.monster!.id);
+    }
   }
 
   void _checkLowHp(List<GameEvent> events) {
@@ -2687,7 +3686,7 @@ class Game {
 
   /// Version du format de sauvegarde. À incrémenter dès que le moteur change de façon
   /// à rendre un ancien journal impossible à rejouer à l'identique.
-  static const saveVersion = 7;
+  static const saveVersion = 8;
 
   static String _encode(PlayerAction a) => switch (a) {
         MoveAction(:final dir) => 'm${dir.index}',
@@ -2705,6 +3704,7 @@ class Game {
         ShootAction(:final targetId) => 's:$targetId',
         ThrowAction(:final itemId, :final targetId) => 'T:$itemId|$targetId',
         CraftAction(:final recipeId) => 'C:$recipeId',
+        CastAction(:final spellId, :final targetId) => 'Z:$spellId|$targetId',
       };
 
   Map<String, Object?> toSave() => {
@@ -2788,6 +3788,11 @@ class Game {
         act(ThrowAction(parts[0], int.parse(parts[1])));
       case 'C':
         act(CraftAction(arg));
+      case 'Z':
+        final parts = arg.split('|');
+        act(CastAction(parts[0], int.parse(parts[1])));
+      case 'v':
+        chooseEvolution(int.parse(arg));
       case 'D':
         dismantle(arg);
       case 'X':

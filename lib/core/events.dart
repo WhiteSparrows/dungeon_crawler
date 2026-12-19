@@ -192,6 +192,53 @@ class SkillEvent extends GameEvent {
   final String skillId;
 }
 
+/// Coup sur un point faible ([weak]) ou une résistance.
+class WeaknessEvent extends GameEvent {
+  const WeaknessEvent(this.pos, {required this.weak});
+  final Pos pos;
+  final bool weak;
+}
+
+/// Le combo du joueur augmente (affiché à partir de 2).
+class ComboEvent extends GameEvent {
+  const ComboEvent(this.count);
+  final int count;
+}
+
+/// Un décor cassable vole en éclats.
+class PropBreakEvent extends GameEvent {
+  const PropBreakEvent(this.pos, this.kindIndex);
+  final Pos pos;
+  final int kindIndex;
+}
+
+/// Sort lancé (de [from] vers [to] ; même case pour un sort sur soi).
+class SpellEvent extends GameEvent {
+  const SpellEvent(this.spellId, this.from, this.to, this.color);
+  final String spellId;
+  final Pos from;
+  final Pos to;
+  final int color;
+}
+
+/// Un monstre endormi se réveille.
+class WakeEvent extends GameEvent {
+  const WakeEvent(this.actorId, this.pos);
+  final int actorId;
+  final Pos pos;
+}
+
+/// Le candidat peut évoluer : le choix attend le joueur.
+class EvolutionEvent extends GameEvent {
+  const EvolutionEvent();
+}
+
+/// Le candidat a évolué.
+class EvolvedEvent extends GameEvent {
+  const EvolvedEvent(this.evolutionId);
+  final String evolutionId;
+}
+
 enum MessageKind { info, good, danger, maestro }
 
 class MessageEvent extends GameEvent {

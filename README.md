@@ -13,7 +13,10 @@ un animateur cabotin. Objectif : descendre le plus bas possible.
 - **Coffre clignotant** (en bas à droite) : ouvrir ses loot boxes (gratuit, hors tour).
 - Clavier (PC) : flèches / ZQSD / WASD, `Espace` attendre, `Entrée` descendre, `P` potion de soin,
   `I` sac, `B` loot box, `K` pouvoir, `H` coup lourd, `G` pousser, `F` parer, `T` tirer, `R` rejouer.
-- **Trophée** (en haut) : tableau d'honneur des succès, commentés par MAESTRO.
+- **Trophée** (en haut) : tableau d'honneur des succès, commentés par MAESTRO. Toucher la notification
+  d'un succès ouvre le tableau directement dessus.
+- **BETES** (en haut) : le bestiaire. **Appui long** sur un monstre : sa fiche.
+- **SORTS** (barre de combat) : le grimoire, dès qu'un sort est connu.
 - **Barre du show** (sous les PV) : audience, hype, tours avant démolition, jauges des sponsors.
   La toucher ouvre la régie (sponsors, talents).
 - Builds debug uniquement : appui long sur « ETAGE » = une loot box Or ; appui long sur la barre du
@@ -25,7 +28,8 @@ un animateur cabotin. Objectif : descendre le plus bas possible.
   rage) avec un aspect différent à chaque run ; on les identifie en les goûtant.
 - **Loot boxes** Bronze / Argent / Or / Légendaire : gagnées par les succès, les montées de niveau,
   les coffres et les mimiques. Raretés Commun → Légendaire.
-- **Succès** (16) : absurdes, ils rapportent tous une loot box.
+- **Succès** (81, dont des secrets) : combat, magie, artisanat, butin, exploration, un par évolution.
+  Ils rapportent loot boxes, objets, composants ou or.
 - **Mimiques** (dès l'étage 2) : des coffres avec des dents, indiscernables des vrais.
 - **Le show** : la hype monte avec les combats, combos, risques et exploits, et retombe quand on
   traîne. L'audience suit la hype. Trop d'ennui et la régie lâche des monstres (rebondissement).
@@ -41,7 +45,7 @@ un animateur cabotin. Objectif : descendre le plus bas possible.
 
 - **5 zones** de 3 étages, chacune avec son décor, ses monstres et son boss : les Égouts, le Parc
   d'attractions abandonné, le Centre commercial, le Plateau télé, l'Administration infernale.
-- **25 monstres** + **5 boss** (étages 3, 6, 9, 12, 15). Un boss garde l'escalier et le verrouille ;
+- **51 monstres** + **5 boss** (étages 3, 6, 9, 12, 15). Un boss garde l'escalier et le verrouille ;
   certains appellent des renforts ou s'enragent. Vaincre le Directeur des Programmes à l'étage 15
   gagne la saison.
 - **Altérations** : poison, feu (dégâts par tour), étourdi (tour perdu), gêné (coups à moitié).
@@ -65,11 +69,46 @@ couper les conseils ou les revoir depuis le début.
   POUSSER (1, projette de 2 cases et déséquilibre), PARER (2, bloque le prochain coup au contact et
   riposte à coup sûr), TIRER.
 - **Distance** : emplacement dédié (lance-pierre de départ, arcs, arbalète, cloueuse, canon à confettis)
-  avec munitions (cailloux, flèches), baguettes et grimoires qui coûtent de l'endurance, objets à lancer
+  avec munitions (cailloux, flèches), baguettes qui coûtent de la mana, objets à lancer
   (couteau, brique, bocal, bombe, sauce piquante) depuis le sac.
 - Les tireurs ennemis rechargent après chaque tir et ne reculent jamais deux tours de suite.
 - **Sac** : 12 places, +2 tous les 3 niveaux, banane de touriste (+3), sac de randonnée (+6), contrat
   « Poches cousues main » (+2 par niveau).
+
+## Combat plus profond
+
+- **Points faibles / résistances** : chaque monstre craint ou encaisse certains types de dégâts (tranchant,
+  contondant, feu, froid, foudre, poison…) : x1,5 « FAIBLE ! » ou x0,5 « RESISTE ». Les découvertes sont
+  notées dans le bestiaire.
+- **Monstres endormis** (« z ») : 30 % dorment ; les frapper avant qu'ils se réveillent est une
+  **embuscade** (critique assuré). Le bruit les réveille.
+- **Combo** : frapper tour après tour fait monter un compteur qui ajoute des dégâts ; un gros coup encaissé
+  le casse.
+- **Champions** (dès l'étage 2) : plus gros, auréolés, avec un trait (épineux, vampire, explosif,
+  fantomatique…). XP double et butin à la clé.
+- **Chargeurs** : ils annoncent leur ligne de charge (cases rouges, « >> »), à esquiver ou à parer.
+- **Objets cassables** : caisses et poubelles (bric-à-brac, or, objets) et **barils explosifs** qui
+  explosent en chaîne. On peut tirer ou lancer dessus.
+
+## Mana et sorts
+
+Barre de mana sous l'endurance (6 de base, plus avec la Magie, l'équipement et certaines évolutions), qui
+remonte avec le temps et plus vite en attendant. Neuf sorts, appris à l'atelier (branche Magie) ou par une
+évolution : clignement, soin, bouclier, boule de feu, givre, éclair, malédiction, météore, foudre divine.
+
+## Évolution au niveau 3
+
+Au niveau 3, MAESTRO propose de changer de forme : deux évolutions « méritées » selon ce que vous avez fait
+pendant la run (coups lourds, parades, sorts, artisanat, quêtes, vols de vie, cadeaux de sponsors…) et un
+« choix du public » au hasard. Seize formes absurdes, chacune avec son sprite, ses stats et ses pouvoirs :
+homme-Thor, ange de garde, mini-tiefling, alchimiste, forgeron, mage de bureau, slime, homme-rat,
+star, cyborg de bricolage, fantôme en CDD, chevalier du caddie, elfe, sandwich, vampire, etc.
+
+## Bestiaire
+
+Une fiche drôle par monstre, rangée par zone puis « Têtes d'affiche » (boss). Les monstres jamais vus
+restent des silhouettes « ??? » ; les stats s'affichent après 3 éliminations (1 pour un boss), les points
+faibles une fois découverts. La progression est gardée d'une run à l'autre (menu : BESTIAIRE).
 
 ## Artisanat
 
@@ -77,24 +116,29 @@ couper les conseils ou les revoir depuis le début.
   le réduire en **composants** : ferraille, bois, tissu, os, gelée, poudre, cristal, circuit imprimé.
   Plus l'objet est rare, plus il rapporte. Les monstres en lâchent aussi parfois, les boss du cristal.
 - Les composants vont dans la **bourse** et ne prennent pas de place dans le sac.
-- **Onglet ATELIER** (1 tour par fabrication) : munitions (cailloux, flèches), objets à lancer (couteau,
-  brique, bocal, bombe, sauce piquante), potion, pansement, sifflet, baril, télécommande, banane de
-  touriste et sac de randonnée.
-- **Améliorations** jusqu'à +5 (coût croissant) : affûter l'arme (ATQ +1), renforcer l'accessoire
-  (DEF +1), calibrer l'arme à distance (dégâts +1).
+- **Bric-à-brac** : trombones, ficelle, piles, capsules… traînent par terre et sortent des caisses et des
+  loot boxes ; ce sont aussi des composants.
+- **Onglet ATELIER**, environ 48 recettes en quatre branches (1 tour par fabrication), chacune liée à
+  une compétence qui progresse en fabriquant et débloque des recettes de plus haut niveau :
+  - **Bricolage** : munitions, objets à lancer, gadgets ;
+  - **Forge** : armes, protections, améliorations (jusqu'à +5, coût croissant) ;
+  - **Alchimie** : potions, enduits de feu ou de venin, bombes ;
+  - **Magie** : grimoires (sorts appris pour la run), baguettes, babioles enchantées.
 
 ## Compétences qui progressent
 
-Six branches gagnent de l'expérience à l'usage, le temps d'une run (niveau 10 maximum), visibles dans le
+Huit branches gagnent de l'expérience à l'usage, le temps d'une run (niveau 10 maximum), visibles dans le
 SAC, onglet STATS. Chaque montée est annoncée à l'écran et commentée par MAESTRO.
 
 | Branche | Progresse en… | Bonus | Paliers |
 |---|---|---|---|
 | Bagarre | frappant au contact (x2 à mains nues) | dégâts +1 / 3 niv. | 3 : poings +2 · 5 : coup lourd à 1 · 8 : étourdit 1 fois sur 2 |
 | Tir | tirant, lançant | dégâts +1 / 3 niv. | 3 : portée +1 · 6 : 1 munition sur 3 récupérée |
-| Magie | lançant des sorts | dégâts +1 / 3 niv. | 4 : sorts à 1 endurance · 7 : portée +1 |
+| Magie | lançant des sorts | dégâts +1 / 3 niv., mana max | 4 : baguette à 1 mana · 7 : portée +1 |
 | Garde | parant, repoussant | DEF +1 / 4 niv. | 3 : parade à 1 · 6 : riposte renforcée |
-| Bricolage | démontant, fabriquant | +8 % de composant bonus / niv. | 4 : améliorations -25 % · 7 : recettes moins chères |
+| Bricolage | démontant, fabriquant des gadgets | +8 % de composant bonus / niv. | 7 : recettes moins chères |
+| Forge | forgeant, améliorant | | 4 : améliorations -25 % |
+| Alchimie | distillant | | potions parfois en double |
 | Charisme | utilisant son pouvoir | recharge -4 % / niv. | 5 : +audience à chaque pouvoir |
 
 ## Quêtes des PNJ
@@ -117,13 +161,17 @@ récompense (or + bonus). En descendant, la quête en cours est perdue.
 - **Bouton POUVOIR** : chaque rôle a une compétence avec temps de recharge (appui long = description).
   Coup de poing désespéré (lambda), Ronde de nuit (concierge), Live sauvage (influenceuse),
   Échauffement (prof de gym), Pot-de-vin (comptable), Plat du jour (chef), Roulade (cascadeur).
-- **35 monstres** avec des comportements distincts : **tireurs** à distance qui gardent leurs
+- **51 monstres** avec des comportements distincts (et des **chargeurs**) : **tireurs** à distance qui gardent leurs
   distances, **fuyards** (forain, acheteur compulsif) qui détalent blessés, **kamikazes** qui
   gonflent un tour (« !! ») avant d'exploser sur tout ce qui les entoure, **soigneurs** qui
   remettent leurs alliés sur pied depuis l'arrière.
 
 ## Variété
 
+- **Décors** : chaque zone a ses sols, ses murs et son mobilier (meubles, pièces maîtresses, détails au
+  sol, canaux d'eau dans les égouts), dans des salles de formes variées (grottes, piliers, croix…).
+- **Butin varié** : le tirage évite de ressortir les objets déjà vus, et certains objets ont des
+  suffixes (« … de la Mamie », « … Premium »…).
 - **Lieux interactifs** (marqués d'un « ? ») : fontaine douteuse, autel de sponsor, distributeur
   automatique, bouche de la vérité. Les frapper ouvre un choix aux conséquences aléatoires.
 - **Pièges cachés** : pics, canon à confettis, projecteur brûlant, trappe (chute à l'étage suivant,
@@ -193,7 +241,7 @@ répartition des étages atteints, les causes de mort et le temps passé en hype
 Icônes : `powershell -File tool\make_icons.ps1` régénère les icônes Android depuis le sprite de MAESTRO.
 
 APK à installer sur un téléphone : `flutter build apk --release --split-per-abi`, puis
-`buildpp\outputslutter-apkpp-arm64-v8a-release.apk` (signé avec la clé de debug : suffisant
+`build\app\outputs\flutter-apk\app-arm64-v8a-release.apk` (signé avec la clé de debug : suffisant
 pour l'installer soi-même, pas pour le Play Store).
 
 ## Structure
@@ -201,10 +249,11 @@ pour l'installer soi-même, pas pour le Play Store).
 - `lib/core/` : moteur pur Dart, déterministe par graine (génération, FOV, chemins, combat, tours).
 - `lib/content/` : données (monstres, répliques de MAESTRO, index des sprites).
 - `lib/ui/` : contrôleur d'animation, rendu pixel art (`render/`), écrans.
-- `test/core_test.dart` : tests du moteur.
+- `test/` : tests du moteur, du contenu et des écrans (`flutter test`).
 
 ## Crédits
 
-- Sprites : [Tiny Dungeon](https://kenney.nl/assets/tiny-dungeon) par Kenney (CC0).
+- Sprites : [Tiny Dungeon](https://kenney.nl/assets/tiny-dungeon) par Kenney (CC0), plus 140 sprites
+  dessinés pour le jeu (`lib/content/pixel_art.dart`, assemblés au chargement).
 - Police : Press Start 2P par CodeMan38 (SIL OFL).
 - Sons et musiques : synthétisés pour ce projet (`tool/make_sounds.py`).

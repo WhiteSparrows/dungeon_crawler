@@ -56,7 +56,7 @@ void main() {
     for (final r in roleDefs) {
       expect(skillDefs.map((s) => s.id), contains(r.skill));
     }
-    expect(monsterDefs.where((m) => !m.boss).length, 35);
+    expect(monsterDefs.where((m) => !m.boss).length, 51);
     for (final t in themeDefs) {
       for (final id in t.monsters) {
         monsterById(id);

@@ -89,6 +89,14 @@ class Profile {
   String selectedRole = 'lambda';
   final history = <RunRecord>[];
 
+  // Bestiaire : espèces croisées, victimes par espèce, faiblesses découvertes.
+  final seenMonsters = <String>{};
+  final monsterKills = <String, int>{};
+  final monsterTraits = <String>{};
+
+  /// Évolutions déjà obtenues au moins une fois.
+  final evolutions = <String>{};
+
   // Réglages
   bool vibrations = true;
   bool dpad = false;
@@ -173,6 +181,10 @@ class Profile {
     if (isBestFloor) bestFloor = g.floor;
     if (isBestViewers) bestViewers = g.show.peakViewers;
     achievements.addAll(g.unlocked);
+    seenMonsters.addAll(g.seenMonsters);
+    g.killsById.forEach((k, v) => monsterKills[k] = (monsterKills[k] ?? 0) + v);
+    monsterTraits.addAll(g.discoveredTraits);
+    if (g.evolution != null) evolutions.add(g.evolution!.id);
 
     if (daily) {
       final today = dayKey(when);
@@ -236,6 +248,10 @@ class Profile {
         'music': music,
         'tipsOn': tipsOn,
         'seenTips': seenTips.toList(),
+        'seenMonsters': seenMonsters.toList(),
+        'monsterKills': monsterKills,
+        'monsterTraits': monsterTraits.toList(),
+        'evolutions': evolutions.toList(),
       };
 
   factory Profile.fromJson(Map<String, Object?> j) {
@@ -258,6 +274,10 @@ class Profile {
     p.seenTips.addAll((j['seenTips'] as List?)?.cast<String>() ?? const []);
     p.achievements.addAll((j['achievements'] as List?)?.cast<String>() ?? const []);
     p.roles.addAll((j['roles'] as List?)?.cast<String>() ?? const []);
+    p.seenMonsters.addAll((j['seenMonsters'] as List?)?.cast<String>() ?? const []);
+    p.monsterTraits.addAll((j['monsterTraits'] as List?)?.cast<String>() ?? const []);
+    p.evolutions.addAll((j['evolutions'] as List?)?.cast<String>() ?? const []);
+    (j['monsterKills'] as Map?)?.forEach((k, v) => p.monsterKills[k as String] = (v as num).toInt());
     final ups = j['upgrades'] as Map?;
     ups?.forEach((k, v) => p.upgrades[k as String] = (v as num).toInt());
     for (final r in (j['history'] as List?) ?? const []) {

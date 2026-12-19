@@ -1,5 +1,23 @@
 import '../core/rng.dart';
+import 'crafting.dart';
+import 'pixel_art.dart';
 import 'status.dart';
+
+/// Nature des dégâts : certains monstres y sont sensibles (x1,5), d'autres y résistent (x0,5).
+enum DamageKind {
+  blade('Tranchant', 'TRANCHANT'),
+  blunt('Contondant', 'CONTONDANT'),
+  pierce('Perçant', 'PERCANT'),
+  fire('Feu', 'FEU'),
+  poison('Poison', 'POISON'),
+  magic('Magie', 'MAGIE');
+
+  const DamageKind(this.label, this.short);
+  final String label;
+
+  /// Sans accent (police pixel).
+  final String short;
+}
 
 /// [ranged] : arme à distance (fronde, arc, baguette…), dans son propre emplacement.
 /// [ammo] : munitions (empilables). [throwable] : objet qu'on lance sur une cible.
@@ -41,6 +59,31 @@ enum Effect {
 
   /// Agrandit le sac pour le reste de la run.
   bagUp,
+
+  /// Rend de la mana.
+  mana,
+
+  /// Endurance au maximum et un peu de mana (café).
+  stamina,
+
+  /// Petit soin qui retire poison et feu (tisane, sandwich).
+  snack,
+
+  /// Or au hasard (ticket à gratter).
+  gold,
+
+  /// Hype et petit soin (donut de la régie).
+  hype,
+
+  /// Soin complet, mais gêné (gâteau d'anniversaire).
+  feast,
+
+  /// Enduit l'arme : les prochains coups enflamment / empoisonnent.
+  fireCoat,
+  venomCoat,
+
+  /// Plan de l'étage, pièges et mimiques révélés.
+  oracle,
 }
 
 class ItemDef {
@@ -69,7 +112,23 @@ class ItemDef {
     this.tint,
     this.stack = 1,
     this.bagSlots = 0,
+    this.dmg,
+    this.mana = 0,
+    this.yields,
   });
+
+  /// Nature des dégâts (armes). Par défaut : tranchant au contact, perçant à distance, magie pour les sorts.
+  final DamageKind? dmg;
+
+  /// Mana maximale en plus (accessoires).
+  final int mana;
+
+  /// Démontage sur mesure (sinon, selon le type d'objet).
+  final Map<Component, int>? yields;
+
+  /// Nature réelle des dégâts.
+  DamageKind get damageKind =>
+      dmg ?? (magic ? DamageKind.magic : (kind == ItemKind.ranged ? DamageKind.pierce : DamageKind.blade));
 
   /// Places de sac gagnées (objets [Effect.bagUp]).
   final int bagSlots;
@@ -126,7 +185,9 @@ class ItemDef {
   String get statLine {
     final parts = <String>[
       if (kind == ItemKind.ranged || kind == ItemKind.throwable) 'DEGATS $atk · PORTEE $range',
-      if (kind == ItemKind.ranged && magic) 'MAGIE : 2 ENDURANCE',
+      if (kind == ItemKind.ranged && magic) 'MAGIE : MANA',
+      if (kind == ItemKind.weapon || kind == ItemKind.ranged) damageKind.short,
+      if (mana != 0) 'MANA +$mana',
       if (aoe > 0) 'EXPLOSION',
       if (atk != 0 && kind != ItemKind.ranged && kind != ItemKind.throwable) 'ATQ ${atk > 0 ? '+' : ''}$atk',
       if (def != 0) 'DEF ${def > 0 ? '+' : ''}$def',
@@ -753,6 +814,586 @@ const potionLooks = <(String, int)>[
   ('Élixir pétillant', 128),
 ];
 
+
+// ------------------------------------------------------------------ Bric-à-brac et atelier
+
+const junkWeapons = <ItemDef>[
+  ItemDef(
+      id: 'frying_pan',
+      name: 'Poêle à frire',
+      desc: 'Cuit les œufs et les crânes. Le son « BONG » est inclus.',
+      sprite: Px.pan,
+      kind: ItemKind.weapon,
+      dmg: DamageKind.blunt,
+      atk: 3,
+      onHit: OnHit.stun,
+      onHitChance: 0.1,
+      yields: {Component.scrap: 2, Component.bolt: 1}),
+  ItemDef(
+      id: 'stale_baguette',
+      name: 'Baguette rassise',
+      desc: "Trois jours d'âge. Plus dure que l'acier, moins chère que le pain.",
+      sprite: Px.baguette,
+      kind: ItemKind.weapon,
+      dmg: DamageKind.blunt,
+      atk: 2,
+      crit: 0.1,
+      yields: {Component.wood: 1, Component.herb: 1}),
+  ItemDef(
+      id: 'bent_spoon',
+      name: 'Cuillère tordue',
+      desc: "Il n'y a pas de cuillère. Si, il y en a une, et elle vise les yeux.",
+      sprite: Px.spoon,
+      kind: ItemKind.weapon,
+      atk: 1,
+      crit: 0.2,
+      yields: {Component.spoon: 2}),
+  ItemDef(
+      id: 'rubber_chicken',
+      name: 'Poulet en caoutchouc',
+      desc: 'Couine à chaque coup. Humilie à chaque fois.',
+      sprite: Px.chicken,
+      kind: ItemKind.weapon,
+      dmg: DamageKind.blunt,
+      atk: 1,
+      onHit: OnHit.embarrass,
+      onHitChance: 0.5,
+      yields: {Component.duck: 1, Component.goo: 1}),
+  ItemDef(
+      id: 'mop',
+      name: 'Serpillière de combat',
+      desc: "Elle n'a jamais été rincée. Jamais. Les germes ont formé un gouvernement.",
+      sprite: Px.mop,
+      kind: ItemKind.weapon,
+      dmg: DamageKind.blunt,
+      atk: 3,
+      onHit: OnHit.poison,
+      onHitChance: 0.2,
+      minFloor: 2,
+      yields: {Component.wood: 1, Component.cloth: 2}),
+  ItemDef(
+      id: 'keyboard',
+      name: 'Clavier mécanique',
+      desc: 'Clac clac clac. Chaque frappe est un Ctrl+Alt+Suppr.',
+      sprite: Px.keyboard,
+      kind: ItemKind.weapon,
+      rarity: Rarity.rare,
+      dmg: DamageKind.blunt,
+      atk: 3,
+      crit: 0.12,
+      minFloor: 2,
+      yields: {Component.circuit: 2, Component.bolt: 1}),
+  ItemDef(
+      id: 'guitar',
+      name: 'Guitare désaccordée',
+      desc: 'Elle ne joue que « Jeux interdits ». Mal. Les monstres en pleurent.',
+      sprite: Px.guitar,
+      kind: ItemKind.weapon,
+      rarity: Rarity.rare,
+      dmg: DamageKind.blunt,
+      atk: 4,
+      onHit: OnHit.embarrass,
+      onHitChance: 0.25,
+      minFloor: 3,
+      yields: {Component.wood: 3, Component.paperclip: 1}),
+  ItemDef(
+      id: 'trophy_club',
+      name: 'Trophée du meilleur employé',
+      desc: 'Décerné à titre posthume. Le titulaire précédent vous le prête volontiers.',
+      sprite: Px.trophy,
+      kind: ItemKind.weapon,
+      rarity: Rarity.epique,
+      dmg: DamageKind.blunt,
+      atk: 6,
+      crit: 0.08,
+      minFloor: 6,
+      yields: {Component.scrap: 3, Component.glitter: 2}),
+  // --- Forgées à l'atelier
+  ItemDef(
+      id: 'clip_sword',
+      name: 'Épée en trombones',
+      desc: 'Cent douze trombones dépliés et beaucoup de scotch. Étonnamment pointue.',
+      sprite: 104,
+      tint: 0xFFE4EDF9,
+      kind: ItemKind.weapon,
+      atk: 3,
+      crit: 0.08,
+      minFloor: 99,
+      yields: {Component.paperclip: 3}),
+  ItemDef(
+      id: 'spoon_mace',
+      name: 'Masse à cuillères',
+      desc: "Un manche, une boule, et toute l'argenterie de mamie.",
+      sprite: 117,
+      tint: 0xFFE4EDF9,
+      kind: ItemKind.weapon,
+      rarity: Rarity.rare,
+      dmg: DamageKind.blunt,
+      atk: 5,
+      onHit: OnHit.stun,
+      onHitChance: 0.12,
+      minFloor: 99,
+      yields: {Component.spoon: 2, Component.scrap: 1}),
+  ItemDef(
+      id: 'umbrella_halberd',
+      name: 'Hallebarde-parapluie',
+      desc: 'Pique, tranche, et vous garde au sec. Le couteau suisse des intempéries.',
+      sprite: Px.umbrella,
+      kind: ItemKind.weapon,
+      rarity: Rarity.rare,
+      dmg: DamageKind.pierce,
+      atk: 5,
+      def: 1,
+      minFloor: 99,
+      yields: {Component.scrap: 2, Component.cloth: 1}),
+  ItemDef(
+      id: 'battery_blade',
+      name: 'Lame à piles',
+      desc: 'Vibre, grésille, sent le grillé. Les monstres aussi, après.',
+      sprite: 106,
+      tint: 0xFFFEE761,
+      kind: ItemKind.weapon,
+      rarity: Rarity.epique,
+      atk: 6,
+      onHit: OnHit.stun,
+      onHitChance: 0.15,
+      minFloor: 99,
+      yields: {Component.battery: 2, Component.scrap: 2}),
+  ItemDef(
+      id: 'jackhammer',
+      name: 'Marteau-piqueur de chantier',
+      desc: 'Bruyant, lourd, interdit avant 8 h. Parfait.',
+      sprite: 117,
+      tint: 0xFFFEE761,
+      kind: ItemKind.weapon,
+      rarity: Rarity.legendaire,
+      dmg: DamageKind.blunt,
+      atk: 9,
+      crit: 0.05,
+      onHit: OnHit.stun,
+      onHitChance: 0.2,
+      minFloor: 99,
+      yields: {Component.scrap: 4, Component.battery: 2}),
+  ItemDef(
+      id: 'diy_taser',
+      name: 'Taser maison',
+      desc: 'Trois piles, du scotch, une prière. Ça marche une fois sur quatre. Les trois autres, aussi, mais sur vous.',
+      sprite: 117,
+      tint: 0xFF75E3FF,
+      kind: ItemKind.weapon,
+      rarity: Rarity.rare,
+      dmg: DamageKind.magic,
+      atk: 4,
+      onHit: OnHit.stun,
+      onHitChance: 0.25,
+      minFloor: 99,
+      yields: {Component.battery: 2, Component.circuit: 1}),
+];
+
+const junkTrinkets = <ItemDef>[
+  ItemDef(
+      id: 'lucky_sock',
+      name: 'Chaussette porte-bonheur',
+      desc: "Jamais lavée depuis la finale de 1998. La chance colle, l'odeur aussi.",
+      sprite: Px.sock,
+      kind: ItemKind.trinket,
+      crit: 0.1,
+      maxHp: -2,
+      yields: {Component.sock: 2}),
+  ItemDef(
+      id: 'plastic_crown',
+      name: 'Couronne en plastique',
+      desc: 'Gagnée dans une galette. Vous êtes roi. Du donjon. Pour quelques minutes.',
+      sprite: Px.crown,
+      kind: ItemKind.trinket,
+      def: 1,
+      maxHp: 4,
+      yields: {Component.glitter: 1, Component.scrap: 1}),
+  ItemDef(
+      id: 'sneakers',
+      name: 'Baskets fluo',
+      desc: 'Clignotent à chaque pas. Les monstres vous voient venir, mais trop tard.',
+      sprite: Px.sneakers,
+      kind: ItemKind.trinket,
+      def: 1,
+      crit: 0.05,
+      yields: {Component.cloth: 2, Component.battery: 1}),
+  ItemDef(
+      id: 'smartphone',
+      name: 'Smartphone fêlé',
+      desc: 'Batterie à 3 %. Contient une application de magie (version gratuite). Mana +3.',
+      sprite: Px.phone,
+      kind: ItemKind.trinket,
+      mana: 3,
+      yields: {Component.circuit: 1, Component.battery: 1}),
+  ItemDef(
+      id: 'sunglasses',
+      name: 'Lunettes de star',
+      desc: 'On ne voit plus rien, mais on a la classe. Immunise contre la gêne.',
+      sprite: Px.sunglasses,
+      kind: ItemKind.trinket,
+      rarity: Rarity.rare,
+      crit: 0.08,
+      immune: Status.embarrassed,
+      minFloor: 2,
+      yields: {Component.glitter: 1, Component.scrap: 1}),
+  ItemDef(
+      id: 'headphones',
+      name: 'Casque antibruit',
+      desc: "Vous n'entendez plus les coups. Donc ils n'étourdissent plus. C'est scientifique.",
+      sprite: Px.headphones,
+      kind: ItemKind.trinket,
+      rarity: Rarity.rare,
+      def: 1,
+      immune: Status.stun,
+      minFloor: 3,
+      yields: {Component.circuit: 1, Component.cloth: 1}),
+  ItemDef(
+      id: 'shower_cape',
+      name: 'Cape en rideau de douche',
+      desc: 'Motif canards. Imperméable aux coups, aux critiques et au bon goût.',
+      sprite: Px.cape,
+      kind: ItemKind.trinket,
+      rarity: Rarity.rare,
+      def: 2,
+      maxHp: 6,
+      minFloor: 3,
+      yields: {Component.cloth: 3, Component.duck: 1}),
+  ItemDef(
+      id: 'trash_lid',
+      name: 'Couvercle de poubelle',
+      desc: 'Bouclier de fortune. Les rats le reconnaissent et le respectent.',
+      sprite: Px.trash,
+      kind: ItemKind.trinket,
+      def: 2,
+      minFloor: 99,
+      yields: {Component.scrap: 2}),
+  ItemDef(
+      id: 'can_armor',
+      name: 'Armure en canettes',
+      desc: 'Deux cents canettes écrasées, cousues au fil de pêche. Fait « gling » quand on court.',
+      sprite: 74,
+      tint: 0xFFFF706D,
+      kind: ItemKind.trinket,
+      rarity: Rarity.rare,
+      def: 3,
+      maxHp: 5,
+      minFloor: 99,
+      yields: {Component.scrap: 3, Component.bolt: 1}),
+  ItemDef(
+      id: 'mana_ring',
+      name: 'Bague de mana',
+      desc: 'Un trombone tordu, un cristal, des paillettes. La magie, c\'est surtout de la colle.',
+      sprite: 101,
+      tint: 0xFFC890FF,
+      kind: ItemKind.trinket,
+      rarity: Rarity.rare,
+      mana: 4,
+      crit: 0.03,
+      minFloor: 99,
+      yields: {Component.crystal: 1, Component.glitter: 1}),
+];
+
+const junkRanged = <ItemDef>[
+  ItemDef(
+      id: 'sock_launcher',
+      name: 'Lance-chaussette',
+      desc: 'Un élastique, une chaussette, un caillou dedans. Arme de destruction olfactive.',
+      sprite: Px.sock,
+      tint: 0xFFFF9A6A,
+      kind: ItemKind.ranged,
+      atk: 4,
+      range: 4,
+      ammo: 'stones',
+      minFloor: 99,
+      yields: {Component.sock: 1, Component.wood: 1}),
+  ItemDef(
+      id: 'blowpipe',
+      name: 'Sarbacane à trombones',
+      desc: 'Un tube de stylo, un trombone déplié, du venin de fond de tiroir.',
+      sprite: 131,
+      tint: 0xFF8BE58B,
+      kind: ItemKind.ranged,
+      rarity: Rarity.rare,
+      atk: 3,
+      range: 5,
+      ammo: 'clip_ammo',
+      onHit: OnHit.poison,
+      onHitChance: 0.3,
+      minFloor: 2),
+  ItemDef(
+      id: 'desk_crossbow',
+      name: 'Arbalète de bureau',
+      desc: 'Tire des trombones à la vitesse d\'une réunion qui déborde.',
+      sprite: 131,
+      tint: 0xFFE4EDF9,
+      kind: ItemKind.ranged,
+      rarity: Rarity.rare,
+      atk: 6,
+      range: 5,
+      ammo: 'clip_ammo',
+      minFloor: 99),
+  ItemDef(
+      id: 'spoon_wand',
+      name: 'Baguette-cuillère',
+      desc: 'Remue les potions, lance des sorts. Ne passe pas au lave-vaisselle.',
+      sprite: Px.spoon,
+      tint: 0xFFC890FF,
+      kind: ItemKind.ranged,
+      rarity: Rarity.rare,
+      atk: 5,
+      range: 4,
+      magic: true,
+      minFloor: 99),
+  ItemDef(
+      id: 'star_wand',
+      name: 'Baguette de fée du logis',
+      desc: 'Repasse, aspire, et désintègre. Les monstres repartent gênés et propres.',
+      sprite: Px.starWand,
+      kind: ItemKind.ranged,
+      rarity: Rarity.epique,
+      atk: 6,
+      range: 5,
+      magic: true,
+      onHit: OnHit.embarrass,
+      onHitChance: 0.3,
+      minFloor: 5),
+];
+
+const clipAmmo = ItemDef(
+  id: 'clip_ammo',
+  name: 'Trombones dépliés',
+  desc: 'Munitions de sarbacane et d\'arbalète de bureau.',
+  sprite: Px.paperclip,
+  kind: ItemKind.ammo,
+  stack: 10,
+);
+
+const junkThrowables = <ItemDef>[
+  ItemDef(
+      id: 'squeaky_duck',
+      name: 'Canard-leurre couineur',
+      desc: 'COUIIIC. Tous les monstres proches de l\'impact sont gênés.',
+      sprite: Px.duck,
+      kind: ItemKind.throwable,
+      atk: 1,
+      range: 5,
+      aoe: 2,
+      onHit: OnHit.embarrass,
+      onHitChance: 1,
+      minFloor: 99),
+  ItemDef(
+      id: 'stink_bomb',
+      name: 'Boule puante',
+      desc: 'Champignons, chaussette, patience. Empoisonne tout ce qui respire autour de l\'impact.',
+      sprite: 82,
+      tint: 0xFF8BE58B,
+      kind: ItemKind.throwable,
+      atk: 2,
+      range: 4,
+      aoe: 1,
+      onHit: OnHit.poison,
+      onHitChance: 1,
+      minFloor: 99),
+];
+
+const junkConsumables = <ItemDef>[
+  ItemDef(
+      id: 'sandwich',
+      name: 'Sandwich triangle de station-service',
+      desc: 'Thon-maïs, date de péremption illisible. Rend 10 PV, retire poison et feu.',
+      sprite: Px.sandwich,
+      kind: ItemKind.consumable,
+      effect: Effect.snack),
+  ItemDef(
+      id: 'donut',
+      name: 'Donut de la régie',
+      desc: 'Volé sur la table du catering. Le public adore les voleurs. Hype +15, 4 PV.',
+      sprite: Px.donut,
+      kind: ItemKind.consumable,
+      effect: Effect.hype),
+  ItemDef(
+      id: 'lotto',
+      name: 'Ticket à gratter',
+      desc: 'Grattez ! Vous avez (peut-être) gagné ! De l\'or, ou une leçon de vie.',
+      sprite: Px.ticket,
+      kind: ItemKind.consumable,
+      effect: Effect.gold),
+  ItemDef(
+      id: 'birthday_cake',
+      name: "Gâteau d'anniversaire",
+      desc: "Ce n'est pas votre anniversaire. Soin complet, mais tout le monde chante : vous êtes gêné.",
+      sprite: Px.cake,
+      kind: ItemKind.consumable,
+      rarity: Rarity.rare,
+      effect: Effect.feast,
+      minFloor: 2),
+  ItemDef(
+      id: 'herbal_tea',
+      name: 'Tisane de grand-mère',
+      desc: 'Verveine, herbe louche, amour. Rend 10 PV, retire poison et feu.',
+      sprite: Px.cup,
+      tint: 0xFFB0FF90,
+      kind: ItemKind.consumable,
+      effect: Effect.snack,
+      minFloor: 99),
+  ItemDef(
+      id: 'mana_potion',
+      name: 'Potion de mana',
+      desc: 'Bleue, pétillante, goût myrtille-ozone. Rend 6 points de mana.',
+      sprite: 116,
+      kind: ItemKind.consumable,
+      effect: Effect.mana),
+  ItemDef(
+      id: 'espresso',
+      name: 'Café serré de la régie',
+      desc: 'Le carburant des stagiaires. Endurance au maximum, +2 mana, tremblements offerts.',
+      sprite: Px.cup,
+      kind: ItemKind.consumable,
+      effect: Effect.stamina),
+  ItemDef(
+      id: 'fire_oil',
+      name: 'Huile de friture enflammée',
+      desc: "Enduit l'arme : les 8 prochains coups enflamment à coup sûr.",
+      sprite: 126,
+      tint: 0xFFFF9F40,
+      kind: ItemKind.consumable,
+      effect: Effect.fireCoat,
+      minFloor: 99),
+  ItemDef(
+      id: 'venom_oil',
+      name: 'Venin de fond de frigo',
+      desc: "Enduit l'arme : les 8 prochains coups empoisonnent à coup sûr.",
+      sprite: 126,
+      kind: ItemKind.consumable,
+      effect: Effect.venomCoat,
+      minFloor: 99),
+  ItemDef(
+      id: 'locker_beer',
+      name: 'Bière de vestiaire',
+      desc: 'Tiède, éventée, motivante. Dégâts doublés pendant 12 tours.',
+      sprite: 127,
+      tint: 0xFFFEAE34,
+      kind: ItemKind.consumable,
+      effect: Effect.rage,
+      minFloor: 99),
+  ItemDef(
+      id: 'protein_elixir',
+      name: 'Élixir protéiné',
+      desc: 'Os broyés, café, cristal. Le goût d\'une salle de sport. ATQ +1 pour la run.',
+      sprite: 115,
+      tint: 0xFFFFC080,
+      kind: ItemKind.consumable,
+      rarity: Rarity.rare,
+      effect: Effect.strength,
+      minFloor: 99),
+  ItemDef(
+      id: 'concrete_syrup',
+      name: 'Sirop de bétonnière',
+      desc: 'Il fige dans la gorge, puis dans les muscles. PV max +5 pour la run.',
+      sprite: 113,
+      tint: 0xFFC0CBDC,
+      kind: ItemKind.consumable,
+      rarity: Rarity.rare,
+      effect: Effect.toughness,
+      minFloor: 99),
+  ItemDef(
+      id: 'grand_elixir',
+      name: 'Grand élixir de soin',
+      desc: 'Soin complet et PV max +2. Fabriqué avec amour et beaucoup trop de gelée.',
+      sprite: 128,
+      tint: 0xFFFEE761,
+      kind: ItemKind.consumable,
+      rarity: Rarity.epique,
+      effect: Effect.bigHeal,
+      minFloor: 99),
+  ItemDef(
+      id: 'oracle_duck',
+      name: 'Canard oracle',
+      desc: 'Il couine la vérité : plan de l\'étage, pièges et mimiques révélés.',
+      sprite: Px.duck,
+      tint: 0xFFFF90E0,
+      kind: ItemKind.consumable,
+      rarity: Rarity.rare,
+      effect: Effect.oracle,
+      minFloor: 99),
+];
+
+// ------------------------------------------------------------------ Suffixes
+
+/// Suffixe tiré au hasard sur l'équipement : « Poêle à frire du lundi matin ».
+class ItemSuffix {
+  const ItemSuffix(this.label,
+      {this.atk = 0, this.def = 0, this.maxHp = 0, this.crit = 0, this.lifesteal = 0, this.mana = 0, this.onHit,
+      this.onHitChance = 0});
+  final String label;
+  final int atk;
+  final int def;
+  final int maxHp;
+  final double crit;
+  final int lifesteal;
+  final int mana;
+  final OnHit? onHit;
+  final double onHitChance;
+}
+
+const itemSuffixes = <ItemSuffix>[
+  ItemSuffix('du lundi matin', atk: 2, crit: -0.05),
+  ItemSuffix('de belle-mère', crit: 0.1),
+  ItemSuffix('en titane', def: 1),
+  ItemSuffix("d'occasion", atk: -1, maxHp: 8),
+  ItemSuffix('du sponsor', maxHp: 6),
+  ItemSuffix('maudit(e)', atk: 3, maxHp: -6),
+  ItemSuffix('turbo', atk: 1, def: 1),
+  ItemSuffix('en promo', atk: 1, crit: 0.04),
+  ItemSuffix('de contrefaçon', atk: 2, def: -1),
+  ItemSuffix('de mamie', def: 1, maxHp: 4),
+  ItemSuffix('quantique', crit: 0.06, mana: 2),
+  ItemSuffix('du stagiaire', atk: -1, mana: 3),
+  ItemSuffix('du vampire', lifesteal: 1),
+  ItemSuffix('de la honte', onHit: OnHit.embarrass, onHitChance: 0.2),
+  ItemSuffix('de la cantine', onHit: OnHit.poison, onHitChance: 0.2),
+  ItemSuffix('de barbecue', onHit: OnHit.burn, onHitChance: 0.2),
+];
+
+/// Variante d'un équipement avec suffixe (identifiant « base~n »).
+ItemDef withSuffix(ItemDef b, int index) {
+  final x = itemSuffixes[index];
+  final weaponOnly = x.onHit != null || x.lifesteal != 0;
+  return ItemDef(
+    id: '${b.id}~$index',
+    name: '${b.name} ${x.label}',
+    desc: b.desc,
+    sprite: b.sprite,
+    kind: b.kind,
+    rarity: b.rarity,
+    atk: b.atk + x.atk,
+    def: b.def + x.def,
+    maxHp: b.maxHp + x.maxHp,
+    crit: b.crit + x.crit,
+    lifesteal: b.lifesteal + (weaponOnly ? x.lifesteal : 0),
+    minFloor: b.minFloor,
+    onHit: x.onHit ?? b.onHit,
+    onHitChance: x.onHit != null ? x.onHitChance : b.onHitChance,
+    immune: b.immune,
+    range: b.range,
+    ammo: b.ammo,
+    magic: b.magic,
+    aoe: b.aoe,
+    tint: b.tint,
+    stack: b.stack,
+    dmg: b.dmg,
+    mana: b.mana + x.mana,
+    yields: b.yields,
+  );
+}
+
+/// Suffixes possibles pour un type d'équipement.
+List<int> suffixesFor(ItemDef d) => [
+      for (var i = 0; i < itemSuffixes.length; i++)
+        if (d.kind != ItemKind.trinket || (itemSuffixes[i].onHit == null && itemSuffixes[i].lifesteal == 0)) i,
+    ];
+
 const allItems = <ItemDef>[
   ...weapons,
   ...rangedWeapons,
@@ -768,9 +1409,26 @@ const allItems = <ItemDef>[
   touristPouch,
   hikingBag,
   ...mysteryPotions,
+  ...junkWeapons,
+  ...junkTrinkets,
+  ...junkRanged,
+  clipAmmo,
+  ...junkThrowables,
+  ...junkConsumables,
 ];
 
-ItemDef itemById(String id) => allItems.firstWhere((i) => i.id == id);
+final _byId = {for (final i in allItems) i.id: i};
+
+/// Objet par identifiant (« base~n » : équipement avec suffixe).
+ItemDef itemById(String id) {
+  final known = _byId[id];
+  if (known != null) return known;
+  final cut = id.indexOf('~');
+  if (cut < 0) throw ArgumentError('Objet inconnu : $id');
+  final variant = withSuffix(_byId[id.substring(0, cut)]!, int.parse(id.substring(cut + 1)));
+  _byId[id] = variant;
+  return variant;
+}
 
 // ------------------------------------------------------------------ Loot boxes
 
@@ -793,16 +1451,24 @@ enum BoxTier {
 }
 
 /// Tire un objet de rareté [rarity] (ou inférieure si aucun) adapté à l'étage.
-ItemDef rollItem(Rng rng, Rarity rarity, int floor, {bool allowPotions = true}) {
+/// [seen] : nombre de fois où chaque objet est déjà sorti pendant la run (les habitués sortent moins).
+/// L'équipement reçoit parfois un suffixe (plus souvent s'il est rare).
+ItemDef rollItem(Rng rng, Rarity rarity, int floor, {bool allowPotions = true, Map<String, int> seen = const {}}) {
   for (var r = rarity.index; r >= 0; r--) {
     final pool = allItems
         .where((i) =>
             i.rarity.index == r &&
             i.minFloor <= floor + 1 &&
             i.id != 'butter_knife' &&
+            i.kind != ItemKind.ammo &&
             (allowPotions || i.kind != ItemKind.consumable))
         .toList();
-    if (pool.isNotEmpty) return rng.pick(pool);
+    if (pool.isEmpty) continue;
+    final base = rng.weighted(pool, (i) => 12 ~/ (1 + 2 * (seen[i.id] ?? 0)) + 1);
+    if (base.equippable && rng.chance(0.18 + 0.12 * base.rarity.index)) {
+      return withSuffix(base, rng.pick(suffixesFor(base)));
+    }
+    return base;
   }
   return healPotion;
 }

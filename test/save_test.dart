@@ -40,6 +40,11 @@ String signature(Game g) => [
       g.backstage?.current,
       g.gameOver,
       g.explored.length,
+      g.mana,
+      g.evolution?.id,
+      g.knownSpells.join(','),
+      g.props.length,
+      g.combo,
     ].join('|');
 
 /// Joue [steps] actions variées (déplacements, combats, coulisses, loot boxes, équipement).
@@ -47,8 +52,13 @@ void play(Game g, Rng r, int steps) {
   for (var i = 0; i < steps && !g.gameOver; i++) {
     final f = g.activeFeature;
     if (f != null) {
-      final res = g.chooseFeature(r.nextInt(f.kind.options.length));
-      if (!res.closed) g.chooseFeature(f.kind.options.length - 1);
+      final n = g.featureOptions(f).length;
+      final res = g.chooseFeature(r.nextInt(n));
+      if (!res.closed) g.chooseFeature(g.featureOptions(f).length - 1);
+      continue;
+    }
+    if (g.pendingEvolution != null) {
+      g.chooseEvolution(r.nextInt(3));
       continue;
     }
     if (g.backstage != null) {
@@ -74,6 +84,8 @@ void play(Game g, Rng r, int steps) {
     if (adj.isNotEmpty && r.chance(0.3)) {
       final d = Dir.fromDelta(adj.first.pos - g.player.pos)!;
       g.act(r.chance(0.5) ? HeavyAction(d) : ShoveAction(d));
+    } else if (near.isNotEmpty && g.knownSpells.isNotEmpty && r.chance(0.15)) {
+      g.act(CastAction(r.pick(g.knownSpells), near.first.id));
     } else if (near.isNotEmpty && r.chance(0.2)) {
       g.act(ShootAction(near.first.id));
     } else if (r.chance(0.05)) {

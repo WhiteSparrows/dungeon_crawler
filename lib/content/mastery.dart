@@ -5,9 +5,11 @@
 enum Mastery {
   brawl('Bagarre', 'Frapper au contact. Deux fois plus vite à mains nues.', 117, 0xFFFF9A6A),
   shooting('Tir', 'Toucher avec une arme à distance ou un objet lancé.', 131, 0xFFE0C080),
-  magic('Magie', 'Lancer des sorts avec une baguette ou un grimoire.', 129, 0xFFC890FF),
+  magic('Magie', 'Lancer des sorts, apprendre des sortilèges à l\'atelier.', 129, 0xFFC890FF),
   guard('Garde', 'Réussir une parade, repousser un monstre.', 102, 0xFF90C0FF),
-  crafting('Bricolage', "Démonter des objets, fabriquer à l'atelier.", 74, 0xFFB0B0B8),
+  crafting('Bricolage', "Démonter des objets, fabriquer des gadgets à l'atelier.", 74, 0xFFB0B0B8),
+  forge('Forge', "Forger et améliorer des armes à l'atelier.", 117, 0xFFFF9A6A),
+  alchemy('Alchimie', "Brasser potions, huiles et bombes à l'atelier.", 114, 0xFF8BE58B),
   charisma('Charisme', 'Utiliser son pouvoir (bouton POUVOIR).', 130, 0xFFFFD84D);
 
   const Mastery(this.label, this.howTo, this.sprite, this.tint);
@@ -48,12 +50,16 @@ const masteryPerks = <MasteryPerk>[
   MasteryPerk(Mastery.brawl, 8, 'Le coup lourd étourdit une fois sur deux.'),
   MasteryPerk(Mastery.shooting, 3, 'Portée +1.'),
   MasteryPerk(Mastery.shooting, 6, 'Une munition sur trois est récupérée.'),
-  MasteryPerk(Mastery.magic, 4, 'Les sorts ne coûtent plus que 1 point d\'endurance.'),
+  MasteryPerk(Mastery.magic, 4, 'Sorts et baguettes : 1 mana de moins.'),
   MasteryPerk(Mastery.magic, 7, 'Portée des sorts +1.'),
   MasteryPerk(Mastery.guard, 3, 'Parer ne coûte plus que 1 point d\'endurance.'),
   MasteryPerk(Mastery.guard, 6, 'Riposte de parade renforcée.'),
-  MasteryPerk(Mastery.crafting, 4, 'Améliorations 25 % moins chères.'),
+  MasteryPerk(Mastery.crafting, 4, 'Munitions et objets à lancer fabriqués en double.'),
   MasteryPerk(Mastery.crafting, 7, 'Recettes : 1 composant de moins sur les gros postes.'),
+  MasteryPerk(Mastery.forge, 4, 'Améliorations 25 % moins chères.'),
+  MasteryPerk(Mastery.forge, 7, 'Améliorations possibles jusqu\'à +7.'),
+  MasteryPerk(Mastery.alchemy, 4, 'Potions de soin 30 % plus efficaces.'),
+  MasteryPerk(Mastery.alchemy, 7, 'Une préparation sur trois est servie en double.'),
   MasteryPerk(Mastery.charisma, 5, 'Le public adore : +audience à chaque pouvoir.'),
 ];
 
@@ -64,6 +70,8 @@ String masteryBonusText(Mastery m, int level) => switch (m) {
       Mastery.magic => 'Dégâts des sorts +${level ~/ 3}',
       Mastery.guard => 'DEF +${level ~/ 4}',
       Mastery.crafting => 'Démontage : +${level * 8} % de chance de bonus',
+      Mastery.forge => 'Armes portées : ATQ +${level ~/ 4}',
+      Mastery.alchemy => 'Potions : +${level * 5} % de soin',
       Mastery.charisma => 'Recharge du pouvoir -${level * 4} %',
     };
 
@@ -88,6 +96,14 @@ const masteryLines = <Mastery, List<String>>{
   Mastery.crafting: [
     "Bricolage niveau {n} ! Notre émission de déco vous propose un contrat. Posthume, sans doute.",
     "Bricolage {n} ! Vous démontez tout. Ne touchez pas aux caméras, s'il vous plaît.",
+  ],
+  Mastery.forge: [
+    "Forge niveau {n} ! Vous tapez sur du métal chaud en transpirant. Notre public féminin applaudit. Notre public masculin aussi.",
+    "Forge {n} ! Vulcain a liké votre dernière publication. Il ne like jamais rien.",
+  ],
+  Mastery.alchemy: [
+    "Alchimie niveau {n} ! Vous mélangez des champignons et du marc de café. La chimie moderne pleure.",
+    "Alchimie {n} ! Le comité d'hygiène a fermé votre chaudron. Vous l'avez rouvert. Respect.",
   ],
   Mastery.charisma: [
     "Charisme niveau {n} ! Le public scande votre nom. Enfin, un nom. Il ne sait pas lequel.",

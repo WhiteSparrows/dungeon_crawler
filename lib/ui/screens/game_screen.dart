@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../content/achievements.dart';
 import '../../content/features.dart';
 import '../../content/items.dart';
+import '../../content/spells.dart';
 import '../../content/sprites.dart';
 import '../../core/events.dart';
 import '../../core/game.dart';
@@ -21,6 +22,8 @@ import '../theme.dart';
 import 'achievements_screen.dart';
 import '../tutorial.dart';
 import 'backstage_screen.dart';
+import 'bestiary_screen.dart';
+import 'evolution_dialog.dart';
 import 'feature_dialog.dart';
 import 'inventory_sheet.dart';
 import 'regie_sheet.dart';
@@ -61,6 +64,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
       _watchBackstage();
       _watchFeature();
       _watchTips();
+      _watchEvolution();
     });
   }
 
@@ -85,6 +89,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
     c.addListener(_watchFeature);
     c.addListener(_watchTips);
     c.addListener(_watchGameOver);
+    c.addListener(_watchEvolution);
     painter = DungeonPainter(c, widget.atlas);
     _summary = null;
   }
@@ -94,6 +99,94 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
     if (!c.game.gameOver || _summary != null) return;
     _summary = widget.store.recordRun(c.game);
     widget.store.clearRun();
+  }
+
+  bool _evolutionOpen = false;
+
+  /// Niveau 3 : la production propose une évolution, le jeu attend le choix.
+  void _watchEvolution() {
+    if (c.game.pendingEvolution == null || _evolutionOpen || c.game.gameOver) return;
+    _evolutionOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (!mounted) return;
+      GameAudio.instance.play(Sfx.jingle);
+      await EvolutionDialog.show(context, c, widget.atlas);
+      _evolutionOpen = false;
+      _focus.requestFocus();
+    });
+  }
+
+  /// Bestiaire : profil + run en cours (la run est déjà dans le profil une fois terminée).
+  BestiaryKnowledge get _bestiary {
+    final p = widget.store.profile;
+    final g = c.game;
+    final counted = _summary != null;
+    final kills = Map<String, int>.of(p.monsterKills);
+    if (!counted) g.killsById.forEach((k, v) => kills[k] = (kills[k] ?? 0) + v);
+    return BestiaryKnowledge(
+      seen: {...p.seenMonsters, ...g.seenMonsters},
+      kills: kills,
+      traits: {...p.monsterTraits, ...g.discoveredTraits},
+    );
+  }
+
+  Future<void> _openBestiary({String? focusId}) async {
+    await BestiaryScreen.show(context, _bestiary, widget.atlas, focusId: focusId);
+    _focus.requestFocus();
+  }
+
+  /// Appui long sur un monstre : sa fiche du bestiaire.
+  void _inspect(Pos p) {
+    final m = c.game.monsterAt(p);
+    if (m == null || m.disguised || !c.game.visible.contains(p)) return;
+    _openBestiary(focusId: m.monster!.id);
+  }
+
+  Future<void> _openSpells() async {
+    final g = c.game;
+    if (g.knownSpells.isEmpty) return;
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Palette.panel,
+      shape: const RoundedRectangleBorder(side: BorderSide(color: Color(0xFFC890FF), width: 2)),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('GRIMOIRE  -  MANA ${g.mana}/${g.maxMana}', style: pixel(9, color: const Color(0xFFC890FF))),
+              const SizedBox(height: 10),
+              for (final sid in g.knownSpells)
+                Builder(builder: (_) {
+                  final sp = spellById(sid);
+                  final cost = g.castCost(sp);
+                  final ok = g.mana >= cost;
+                  return Opacity(
+                    opacity: ok ? 1 : 0.45,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      leading: SpriteIcon(widget.atlas, sp.sprite, size: 32, tint: sp.color),
+                      title: Text(sp.name, style: const TextStyle(color: Palette.text, fontWeight: FontWeight.bold)),
+                      subtitle: Text(
+                          '${sp.desc}${sp.targeted ? ' Portée ${g.spellRange(sp)}.' : ''}',
+                          style: const TextStyle(color: Palette.muted, fontSize: 12)),
+                      trailing: Text('$cost', style: pixel(10, color: Color(sp.color))),
+                      onTap: ok ? () => Navigator.of(ctx).pop(sid) : null,
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (id != null) c.cast(id);
+    _focus.requestFocus();
   }
 
   /// Succès connus : ceux du profil plus ceux de la run en cours.
@@ -296,7 +389,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
             listenable: c,
             builder: (context, _) => Column(
               children: [
-                _Hud(c: c, atlas: widget.atlas, known: _allAchievements),
+                _Hud(c: c, atlas: widget.atlas, known: _allAchievements, onBestiary: _openBestiary),
                 _ShowBar(c: c, onTap: _openRegie),
                 if (c.game.floorMod != null) _ModBanner(mod: c.game.floorMod!),
                 if (c.game.questLine != null) _QuestBanner(text: c.game.questLine!),
@@ -307,6 +400,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTapUp: (d) => c.tapTile(painter.cameraFor(box.biggest).toTile(d.localPosition)),
+                          onLongPressStart: (d) => _inspect(painter.cameraFor(box.biggest).toTile(d.localPosition)),
                           onPanEnd: _onSwipe,
                           child: CustomPaint(painter: painter, size: box.biggest),
                         ),
@@ -328,8 +422,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
                               children: [
                                 for (final t in c.visibleToasts)
                                   GestureDetector(
-                                    onTap: () => AchievementsScreen.show(context, _allAchievements, widget.atlas),
-                                    child: _AchievementToast(name: t),
+                                    onTap: () =>
+                                        AchievementsScreen.show(context, _allAchievements, widget.atlas, focusId: t),
+                                    child: _AchievementToast(name: achievementById(t).name),
                                   ),
                               ],
                             ),
@@ -359,7 +454,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
                   ),
                 ),
                 _Log(c: c),
-                _CombatBar(c: c, atlas: widget.atlas),
+                _CombatBar(c: c, atlas: widget.atlas, onSpells: _openSpells),
                 _ActionBar(c: c, atlas: widget.atlas, onBag: _openBag),
               ],
             ),
@@ -374,11 +469,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, 
 // ------------------------------------------------------------------ HUD
 
 class _Hud extends StatelessWidget {
-  const _Hud({required this.c, required this.atlas, required this.known});
+  const _Hud({required this.c, required this.atlas, required this.known, required this.onBestiary});
 
   final GameController c;
   final SpriteAtlas atlas;
   final Set<String> known;
+  final VoidCallback onBestiary;
 
   @override
   Widget build(BuildContext context) {
@@ -417,6 +513,21 @@ class _Hud extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: 5),
+          // Accès au bestiaire.
+          GestureDetector(
+            onTap: onBestiary,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(5, 3, 5, 3),
+              decoration: BoxDecoration(border: Border.all(color: const Color(0xFF8BE58B).withValues(alpha: 0.6))),
+              child: Column(
+                children: [
+                  const Icon(Icons.menu_book, color: Color(0xFF8BE58B), size: 18),
+                  Text('BETES', style: pixel(5, color: const Color(0xFF8BE58B))),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -432,7 +543,7 @@ class _Hud extends StatelessWidget {
                 _Bar(
                   ratio: g.xp / g.xpToNext,
                   color: Palette.xp,
-                  label: 'NIV ${g.playerLevel}',
+                  label: g.evolution == null ? 'NIV ${g.playerLevel}' : 'NIV ${g.playerLevel} - ${_evoShort(g.evolution!.name)}',
                   height: 12,
                 ),
               ],
@@ -451,6 +562,10 @@ class _Hud extends StatelessWidget {
               const SizedBox(height: 3),
               Text('ATQ ${p.atk} DEF ${p.def}', style: pixel(6, color: Palette.muted)),
               if (g.rageTurns > 0) Text('RAGE ${g.rageTurns}', style: pixel(6, color: Palette.hp)),
+              if (g.combo >= 2) Text('COMBO x${g.combo}', style: pixel(6, color: const Color(0xFFFFE070))),
+              if (g.shieldTurns > 0) Text('BOUCLIER ${g.shieldTurns}', style: pixel(6, color: const Color(0xFFC0CBDC))),
+              if (g.fireCoat > 0) Text('FEU x${g.fireCoat}', style: pixel(6, color: const Color(0xFFFF9F40))),
+              if (g.venomCoat > 0) Text('VENIN x${g.venomCoat}', style: pixel(6, color: const Color(0xFF60E060))),
               for (final e in p.statuses.entries)
                 Text('${e.key.short} ${e.value}', style: pixel(6, color: Color(e.key.color))),
             ],
@@ -459,6 +574,17 @@ class _Hud extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Nom d'évolution raccourci, sans accents (police pixel).
+String _evoShort(String name) {
+  const from = 'ÉÈÊÀÂÎÏÔÛÙÇéèêàâîïôûùç';
+  const to = 'EEEAAIIOUUCeeeaaiiouuc';
+  var s = name.split(' (').first.toUpperCase();
+  for (var i = 0; i < from.length; i++) {
+    s = s.replaceAll(from[i], to[i]);
+  }
+  return s;
 }
 
 // ------------------------------------------------------------------ Barre du show
@@ -541,18 +667,20 @@ class _ShowBar extends StatelessWidget {
 // ------------------------------------------------------------------ Barre de combat
 
 class _CombatBar extends StatelessWidget {
-  const _CombatBar({required this.c, required this.atlas});
+  const _CombatBar({required this.c, required this.atlas, required this.onSpells});
 
   final GameController c;
   final SpriteAtlas atlas;
+  final VoidCallback onSpells;
 
   @override
   Widget build(BuildContext context) {
     final g = c.game;
     final w = g.ranged;
     final aiming = c.targeting != null;
-    final throwing = c.targeting?.isThrow ?? false;
-    final shootLabel = w == null ? 'TIRER' : (w.magic ? 'SORT' : 'TIRER ${g.ammoCount}');
+    final throwing = (c.targeting?.isThrow ?? false) || (c.targeting?.isSpell ?? false);
+    final shootLabel = w == null ? 'TIRER' : (w.magic ? 'BAGUETTE ${g.spellCost}' : 'TIRER ${g.ammoCount}');
+    const manaColor = Color(0xFFC890FF);
     return Container(
       color: const Color(0xFF1A1424),
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
@@ -575,6 +703,24 @@ class _CombatBar extends StatelessWidget {
                     ),
                 ],
               ),
+              const SizedBox(height: 3),
+              // Mana
+              Container(
+                width: 45,
+                height: 9,
+                color: Colors.black,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: g.maxMana == 0 ? 0 : (g.mana / g.maxMana).clamp(0.0, 1.0),
+                      child: const ColoredBox(color: manaColor),
+                    ),
+                    Center(child: Text('MANA ${g.mana}', style: pixel(4.5))),
+                  ],
+                ),
+              ),
             ],
           ),
           const SizedBox(width: 6),
@@ -593,9 +739,11 @@ class _CombatBar extends StatelessWidget {
           _ModeButton(
             label: throwing ? 'ANNULER' : shootLabel,
             active: aiming,
-            enabled: throwing || (w != null && g.ammoCount > 0 && (!w.magic || g.stamina >= g.spellCost)),
-            onTap: throwing ? c.toggleShoot : c.toggleShoot,
+            enabled: throwing || (w != null && g.ammoCount > 0 && (!w.magic || g.mana >= g.spellCost)),
+            onTap: c.toggleShoot,
           ),
+          if (g.knownSpells.isNotEmpty)
+            _ModeButton(label: 'SORTS', active: false, enabled: true, onTap: onSpells),
         ],
       ),
     );
@@ -1148,9 +1296,23 @@ class _GameOver extends StatelessWidget {
                         ),
                         if (s.newAchievements.isNotEmpty) ...[
                           const SizedBox(height: 6),
-                          Text(
-                            'Nouveaux au tableau : ${s.newAchievements.map((id) => achievementById(id).name).join(', ')}',
-                            style: const TextStyle(color: Palette.maestro, fontSize: 12),
+                          Text('Nouveaux au tableau :', style: const TextStyle(color: Palette.maestro, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final id in s.newAchievements)
+                                GestureDetector(
+                                  onTap: () => AchievementsScreen.show(context, known, atlas, focusId: id),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                    decoration: BoxDecoration(border: Border.all(color: Palette.maestro)),
+                                    child: Text(achievementById(id).name,
+                                        style: const TextStyle(color: Palette.text, fontSize: 11)),
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../content/crafting.dart';
+import '../../content/spells.dart';
 import '../../content/items.dart';
 import '../../content/mastery.dart';
 import '../../core/game.dart';
@@ -42,6 +43,9 @@ class _InventorySheetState extends State<InventorySheet> {
 
   /// Onglet des compétences.
   bool _stats = false;
+
+  /// Branche d'artisanat affichée.
+  Branch _branch = Branch.tinker;
 
   /// Dernier message de l'atelier (fabrication refusée, démontage…).
   String? _note;
@@ -280,11 +284,14 @@ class _InventorySheetState extends State<InventorySheet> {
       const SizedBox(height: 12),
       Text('BOURSE', style: pixel(8, color: Palette.muted)),
       const SizedBox(height: 6),
+      if (Component.values.every((c) => g.materialCount(c) == 0))
+        const Text('Vide. Ramassez le bric-à-brac par terre, cassez des caisses, démontez des objets.',
+            style: TextStyle(color: Palette.muted, fontSize: 11)),
       Wrap(
         spacing: 6,
         runSpacing: 6,
         children: [
-          for (final c in Component.values)
+          for (final c in Component.values.where((c) => g.materialCount(c) > 0))
             Container(
               padding: const EdgeInsets.fromLTRB(4, 3, 8, 3),
               decoration: BoxDecoration(
@@ -318,18 +325,58 @@ class _InventorySheetState extends State<InventorySheet> {
         ),
       ],
       const SizedBox(height: 12),
-      Text('RECETTES', style: pixel(8, color: Palette.muted)),
+      Row(
+        children: [
+          for (final b in Branch.values)
+            Expanded(
+              child: GestureDetector(
+                onTap: () => setState(() => _branch = b),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _branch == b ? Color(b.color).withValues(alpha: 0.2) : Colors.transparent,
+                    border: Border.all(color: _branch == b ? Color(b.color) : Palette.panelBorder, width: 2),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(b.label, style: pixel(6, color: _branch == b ? Color(b.color) : Palette.muted)),
+                      const SizedBox(height: 2),
+                      Text('NIV ${g.masteryLevel(b.mastery)}', style: pixel(5, color: Palette.muted)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
       const SizedBox(height: 6),
-      for (final r in recipes) _recipe(r),
+      Text(_branchHint(_branch), style: const TextStyle(color: Palette.muted, fontSize: 11)),
+      const SizedBox(height: 6),
+      for (final r in recipes.where((r) => r.branch == _branch && r.level <= g.masteryLevel(r.branch.mastery) + 2))
+        _recipe(r),
+      if (recipes.any((r) => r.branch == _branch && r.level > g.masteryLevel(r.branch.mastery) + 2))
+        Text(
+          '+ ${recipes.where((r) => r.branch == _branch && r.level > g.masteryLevel(r.branch.mastery) + 2).length} recette(s) secrète(s) à débloquer en progressant.',
+          style: TextStyle(color: Color(_branch.color), fontSize: 11),
+        ),
       const Padding(
         padding: EdgeInsets.only(top: 6),
         child: Text(
-          'Démontez les objets inutiles depuis l\'onglet SAC pour récupérer des composants. Fabriquer prend un tour.',
+          'Démontez les objets inutiles depuis l\'onglet SAC pour récupérer des composants. Fabriquer prend un tour '
+          'et fait progresser la compétence de la branche.',
           style: TextStyle(color: Palette.muted, fontSize: 11),
         ),
       ),
     ];
   }
+
+  String _branchHint(Branch b) => switch (b) {
+        Branch.tinker => 'Munitions, gadgets et objets à lancer. Le bricolage est aussi votre talent de démontage.',
+        Branch.forge => 'Armes, protections et améliorations. Un forgeron qui se respecte finit à +7.',
+        Branch.alchemy => 'Potions, enduits et bombes. Plus on distille, plus on en sert en double.',
+        Branch.magic => 'Grimoires (sorts permanents), baguettes et babioles enchantées. Les sorts coûtent de la mana.',
+      };
 
   Widget _recipe(Recipe r) {
     final why = g.whyNotCraft(r);
@@ -337,6 +384,9 @@ class _InventorySheetState extends State<InventorySheet> {
     final out = r.output == null ? null : itemById(r.output!);
     final target = r.upgrade == null ? null : g.upgradeTarget(r.upgrade!);
     final icon = out ?? target;
+    final spell = r.spell == null ? null : spellById(r.spell!);
+    final locked = r.level > g.masteryLevel(r.branch.mastery);
+    final desc = r.desc.isNotEmpty ? r.desc : (spell?.desc ?? out?.desc ?? '');
     final title = r.upgrade == null
         ? r.name
         : target == null
@@ -358,14 +408,19 @@ class _InventorySheetState extends State<InventorySheet> {
           SizedBox(
             width: 32,
             height: 32,
-            child: icon == null
-                ? null
-                : SpriteIcon(
-                    widget.atlas,
-                    g.spriteOf(icon),
-                    size: 32,
-                    tint: g.tintOf(icon),
-                  ),
+            child: spell != null
+                ? SpriteIcon(widget.atlas, spell.sprite, size: 32, tint: spell.color)
+                : icon == null
+                    ? null
+                    : Opacity(
+                        opacity: locked ? 0.4 : 1,
+                        child: SpriteIcon(
+                          widget.atlas,
+                          g.spriteOf(icon),
+                          size: 32,
+                          tint: g.tintOf(icon),
+                        ),
+                      ),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -379,6 +434,12 @@ class _InventorySheetState extends State<InventorySheet> {
                     fontSize: 13,
                   ),
                 ),
+                if (locked)
+                  Text('${r.branch.mastery.label} niveau ${r.level} requis',
+                      style: TextStyle(fontSize: 11, color: Color(r.branch.color))),
+                if (desc.isNotEmpty && !locked)
+                  Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: Palette.muted)),
                 const SizedBox(height: 3),
                 Wrap(
                   spacing: 8,

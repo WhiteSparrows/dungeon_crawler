@@ -5,11 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-import '../content/achievements.dart';
 import '../content/features.dart';
 import 'audio.dart';
 import 'render/fx.dart';
 import '../content/items.dart';
+import '../content/spells.dart';
 import '../content/status.dart';
 import '../content/interviews.dart';
 import '../core/backstage.dart';
@@ -39,15 +39,19 @@ class LogLine {
 /// Coup appliqué au prochain contact avec un monstre.
 enum CombatMode { quick, heavy, shove }
 
-/// Visée en cours : tir avec l'arme à distance, ou lancer d'un objet.
+/// Visée en cours : tir avec l'arme à distance, lancer d'un objet ou sort.
 class Targeting {
   const Targeting.shoot()
       : itemId = null,
+        spellId = null,
         range = 0;
-  const Targeting.throwing(this.itemId, this.range);
+  const Targeting.throwing(this.itemId, this.range) : spellId = null;
+  const Targeting.spell(this.spellId, this.range) : itemId = null;
   final String? itemId;
+  final String? spellId;
   final int range;
   bool get isThrow => itemId != null;
+  bool get isSpell => spellId != null;
 }
 
 /// Fait le lien entre le moteur (pur Dart) et l'écran : animations, déplacement auto, journal.
@@ -223,6 +227,29 @@ class GameController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lance un sort : vise d'abord si le sort a une cible.
+  void cast(String spellId) {
+    _autoPath = [];
+    final s = spellById(spellId);
+    if (s.targeted) {
+      targeting = Targeting.spell(spellId, game.spellRange(s));
+      mode = CombatMode.quick;
+      notifyListeners();
+    } else {
+      targeting = null;
+      _perform(CastAction(spellId, -1));
+    }
+  }
+
+  /// Choix de l'évolution (ne consomme pas de tour).
+  void chooseEvolution(int index) {
+    if (!game.chooseEvolution(index)) return;
+    _levelUpMs = nowMs;
+    _ingest(List.of(game.freeEvents));
+    _ensureTicking();
+    notifyListeners();
+  }
+
   /// Visée pour lancer un objet du sac.
   void startThrow(String itemId, int range) {
     targeting = Targeting.throwing(itemId, range);
@@ -234,8 +261,15 @@ class GameController extends ChangeNotifier {
   int get targetRange {
     final t = targeting;
     if (t == null) return 0;
-    return t.isThrow ? t.range : game.shootRange;
+    return t.isThrow || t.isSpell ? t.range : game.shootRange;
   }
+
+  /// Décor qu'on peut viser (tir ou lancer, pas les sorts).
+  bool canTargetProp(Prop p) =>
+      targeting != null &&
+      !targeting!.isSpell &&
+      game.visible.contains(p.pos) &&
+      p.pos.chebyshev(game.player.pos) <= targetRange;
 
   /// Monstres qu'on peut viser maintenant.
   bool canTarget(Actor m) =>
@@ -292,6 +326,10 @@ class GameController extends ChangeNotifier {
         log.add(LogLine('Loot box ${r.tier.label} : ${game.nameOf(it)}', MessageKind.good));
       }
       log.add(LogLine('Loot box ${r.tier.label} : +${r.gold} or', MessageKind.good));
+      if (r.components.isNotEmpty) {
+        final parts = [for (final e in r.components.entries) '${e.value} ${e.key.label.toLowerCase()}'];
+        log.add(LogLine('Bric-à-brac : ${parts.join(', ')}', MessageKind.good));
+      }
       notifyListeners();
     }
     return r;
@@ -378,7 +416,7 @@ class GameController extends ChangeNotifier {
   /// Succès débloqués récemment, affichés en bandeau quelques tours.
   final achievementToasts = <(String, int)>[];
 
-  /// Les deux succès les plus récents (pour ne pas masquer la carte).
+  /// Identifiants des deux succès les plus récents (pour ne pas masquer la carte).
   List<String> get visibleToasts {
     final recent = [for (final t in achievementToasts) if (game.turn - t.$2 < 5) t.$1];
     return recent.length > 2 ? recent.sublist(recent.length - 2) : recent;
@@ -391,9 +429,15 @@ class GameController extends ChangeNotifier {
     final t = targeting;
     if (t != null) {
       final m = game.monsterAt(target);
+      final prop = m == null && !t.isSpell ? game.propAt(target) : null;
+      final ok = m != null && canTargetAfterReset(m, t);
+      final propOk = prop != null && canTargetProp(prop);
       targeting = null;
-      if (m != null && canTargetAfterReset(m, t)) {
-        _perform(t.isThrow ? ThrowAction(t.itemId!, m.id) : ShootAction(m.id));
+      final id = ok ? m.id : (propOk ? prop.id : null);
+      if (id != null) {
+        _perform(t.isSpell
+            ? CastAction(t.spellId!, id)
+            : (t.isThrow ? ThrowAction(t.itemId!, id) : ShootAction(id)));
       } else {
         notifyListeners();
       }
@@ -419,6 +463,7 @@ class GameController extends ChangeNotifier {
           game.monsterAt(q) == null &&
           game.chestAt(q) == null &&
           game.featureAt(q) == null &&
+          game.propAt(q) == null &&
           !(game.trapAt(q)?.revealed ?? false),
       // On peut viser un coffre (ou un « coffre ») : le dernier pas le frappe.
       allowBlockedGoal: true,
@@ -430,7 +475,7 @@ class GameController extends ChangeNotifier {
   }
 
   bool canTargetAfterReset(Actor m, Targeting t) {
-    final range = t.isThrow ? t.range : game.shootRange;
+    final range = t.isThrow || t.isSpell ? t.range : game.shootRange;
     return m.alive && !m.disguised && game.visible.contains(m.pos) && m.pos.chebyshev(game.player.pos) <= range;
   }
 
@@ -444,8 +489,9 @@ class GameController extends ChangeNotifier {
       return;
     }
     _perform(MoveAction(dir));
-    // Un nouveau monstre en vue ou un coup reçu interrompt la marche.
-    final hurt = turnEvents.any((e) => (e is AttackEvent && e.targetId == game.player.id) || e is TrapEvent);
+    // Un nouveau monstre en vue, un coup reçu ou un choix à faire interrompt la marche.
+    final hurt = turnEvents.any((e) =>
+        (e is AttackEvent && e.targetId == game.player.id) || e is TrapEvent || e is EvolutionEvent || e is WakeEvent);
     if (hurt || !_autoKnownMonsters.containsAll(_visibleMonsterIds())) _autoPath = [];
   }
 
@@ -525,7 +571,7 @@ class GameController extends ChangeNotifier {
           log.add(LogLine(e.text, e.kind));
           if (log.length > 60) log.removeAt(0);
         case AchievementEvent():
-          achievementToasts.add((achievementById(e.id).name, game.turn));
+          achievementToasts.add((e.id, game.turn));
           if (achievementToasts.length > 6) achievementToasts.removeAt(0);
         case BoxGainedEvent():
           final p = game.player.pos;
@@ -578,6 +624,25 @@ class GameController extends ChangeNotifier {
         case RevealEvent():
           floaters.add(Floater('!!!', e.pos.x.toDouble(), e.pos.y.toDouble() - 0.4, const Color(0xFFFF5050), nowMs,
               big: true));
+        case WeaknessEvent(:final weak):
+          floaters.add(Floater(weak ? 'FAIBLE !' : 'RESISTE', e.pos.x.toDouble(), e.pos.y.toDouble() - 0.7,
+              weak ? const Color(0xFFFFB020) : const Color(0xFF9AA0B0), nowMs,
+              big: weak));
+        case ComboEvent(:final count):
+          final p = game.player.pos;
+          floaters.add(Floater('COMBO x$count', p.x.toDouble(), p.y.toDouble() - 0.9,
+              count >= 5 ? const Color(0xFFFF60D0) : const Color(0xFFFFE070), nowMs,
+              big: count >= 5));
+        case WakeEvent():
+          floaters.add(Floater('!', e.pos.x.toDouble(), e.pos.y.toDouble() - 0.5, const Color(0xFFFF9040), nowMs,
+              big: true));
+        case EvolvedEvent():
+          _levelUpMs = nowMs;
+          final p = game.player.pos;
+          floaters.add(Floater('EVOLUTION !', p.x.toDouble(), p.y.toDouble() - 0.8, const Color(0xFFC77DFF), nowMs,
+              big: true));
+        case EvolutionEvent():
+          _autoPath = [];
         default:
           break;
       }
@@ -631,6 +696,16 @@ class GameController extends ChangeNotifier {
         case StatusDamageEvent(:final pos, :final statusIndex):
           final c = Color(Status.values[statusIndex].color);
           fx.burst(pos.x.toDouble(), pos.y.toDouble(), now, colors: [c], n: 5, speed: 1.2, life: 450, upward: 1);
+        case PropBreakEvent(:final pos):
+          fx.dust(pos.x.toDouble(), pos.y.toDouble(), now);
+        case SpellEvent(:final to, :final color):
+          fx.burst(to.x.toDouble(), to.y.toDouble(), now, colors: [Color(color), const Color(0xFFFFFFFF)], n: 10,
+              speed: 2.2, life: 520, upward: 0.5);
+        case EvolvedEvent():
+          fx.levelUp(px, py, now);
+          fx.confetti(px, py, now);
+        case WeaknessEvent(:final pos, :final weak):
+          if (weak) fx.sparkle(pos.x.toDouble(), pos.y.toDouble(), now);
         default:
           break;
       }
@@ -685,8 +760,14 @@ class GameController extends ChangeNotifier {
           p(Sfx.boss);
         case KamikazeEvent(:final exploded):
           p(exploded ? Sfx.trap : Sfx.door);
-        case SkillEvent():
+        case SkillEvent() || SpellEvent():
           p(Sfx.crit);
+        case PropBreakEvent():
+          p(Sfx.hit);
+        case EvolvedEvent():
+          p(Sfx.levelup);
+        case ComboEvent(:final count):
+          if (count >= 5) p(Sfx.applause);
         default:
           break;
       }

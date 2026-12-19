@@ -1,14 +1,47 @@
 import 'items.dart';
+import 'sprites.dart';
 
-/// Succès débloquables pendant une run. Chacun rapporte une loot box.
+/// Succès débloquables pendant une run. Chacun rapporte quelque chose : une loot box, de l'or,
+/// de la hype ou un objet précis (pour ne pas crouler sous les loot boxes).
 class AchievementDef {
-  const AchievementDef(this.id, this.name, this.desc, this.reward, this.flavor, {this.secret = false});
+  const AchievementDef(this.id, this.name, this.desc, this.reward, this.flavor,
+      {this.secret = false, this.gold = 0, this.item, this.hype = 0});
   final String id;
   final String name;
 
   /// Condition, en clair.
   final String desc;
-  final BoxTier reward;
+
+  /// Loot box offerte (null : la récompense est ailleurs).
+  final BoxTier? reward;
+
+  /// Or offert.
+  final int gold;
+
+  /// Objet offert (identifiant).
+  final String? item;
+
+  /// Hype offerte.
+  final double hype;
+
+  /// Couleur du cadre (celle de la loot box, sinon or / violet).
+  int get color => reward?.color ?? (item != null ? 0xFF5EC8FF : (gold > 0 ? 0xFFFFD84D : 0xFFE07BFF));
+
+  /// Récompense en toutes lettres, pour la police pixel (sans accents).
+  String get rewardLabel {
+    final r = reward;
+    if (r != null) return r.label.toUpperCase().replaceAll('É', 'E');
+    if (item != null) return 'OBJET';
+    if (gold > 0) return '+$gold OR';
+    return 'HYPE';
+  }
+
+  int get rewardSprite {
+    if (reward != null) return Sprites.chest;
+    if (item != null) return itemById(item!).sprite;
+    if (gold > 0) return Sprites.coin;
+    return Sprites.maestro;
+  }
 
   /// Le commentaire (déplacé) de MAESTRO, affiché une fois le succès obtenu.
   final String flavor;
@@ -124,6 +157,135 @@ const achievementDefs = <AchievementDef>[
       "Vous avez payé un monstre pour qu'il s'en aille. Il a accepté. Le donjon est donc un lieu de travail "
           "comme un autre. Les syndicats de monstres saluent une « négociation constructive ».",
       secret: true),
+  // ------------------------------------------------------------ Combat
+  AchievementDef('combo5', 'Enchaînement télévisuel', 'Atteindre un combo de 5.', null,
+      "Cinq tours d'affilée à distribuer des coups ! Le réalisateur a dû changer de caméra trois fois.",
+      gold: 40),
+  AchievementDef('combo10', 'Chorégraphie de la douleur', 'Atteindre un combo de 10.', BoxTier.or,
+      "Dix ! Le public pense que c'est répété. Ça ne l'est pas. C'est pire : c'est du talent."),
+  AchievementDef('sneaky', 'Réveil difficile', 'Réussir une embuscade sur un monstre endormi.', null,
+      "Il dormait paisiblement. Vous l'avez réveillé avec un critique. Le public est partagé entre rire et "
+          "indignation. Surtout rire.",
+      item: 'espresso'),
+  AchievementDef('ninja', 'Ninja de supérette', 'Réussir 8 embuscades dans une run.', BoxTier.argent,
+      "Huit monstres réveillés à coups de critique. Les syndicats de monstres exigent des réveils en douceur."),
+  AchievementDef('champion', 'Tueur de champions', 'Vaincre un monstre champion.', null,
+      "Un champion ! Avec une aura et tout. Il avait un agent, un coach et une ligne de vêtements. Plus maintenant.",
+      gold: 50),
+  AchievementDef('champion5', 'Chasseur de primes', 'Vaincre 5 champions dans une run.', BoxTier.or,
+      "Cinq champions ! Le circuit professionnel des monstres vous a mis sur liste noire."),
+  AchievementDef('boom', 'Artificier du dimanche', 'Faire exploser un baril.', null,
+      "KABOUM ! Le service de sécurité rappelle que les barils rouges sont rouges pour une raison.",
+      hype: 15),
+  AchievementDef('demolition', 'Expert en démolition', 'Faire exploser 5 barils dans une run.', null,
+      "Cinq barils. Le budget pyrotechnie de la saison est épuisé. Merci.",
+      item: 'fire_oil'),
+  AchievementDef('weakspot', 'Œil de lynx', 'Toucher 10 points faibles dans une run.', BoxTier.argent,
+      "Dix points faibles trouvés ! Vous ne frappez plus fort, vous frappez juste. Enfin, fort ET juste."),
+  AchievementDef('crate_breaker', 'Déménageur brutal', 'Casser 15 décors dans une run.', null,
+      "Caisses, poubelles, barils : rien ne vous résiste. Le service des objets trouvés a démissionné.",
+      gold: 35),
+  AchievementDef('bullfighter', 'Torero', "Faire foncer un fonceur dans le décor.", null,
+      "Olé ! Il a chargé, vous vous êtes écarté, le mur ne s'est pas écarté. Physique élémentaire.",
+      hype: 20, secret: true),
+  AchievementDef('angel_save', 'Sauvé par le gong céleste', 'Survivre à un coup fatal grâce à vos ailes.', null,
+      "Le Ciel a une clause « une fois par étage ». Lisez bien vos contrats.",
+      item: 'grand_elixir', secret: true),
+  // ------------------------------------------------------------ Magie
+  AchievementDef('first_spell', 'Abracadabrant', 'Lancer un premier sort.', null,
+      "Des étincelles ! Une odeur de brûlé ! C'est de la magie, ou un court-circuit. Les deux, probablement.",
+      item: 'mana_potion'),
+  AchievementDef('archmage', 'Archimage en CDD', 'Lancer 20 sorts dans une run.', BoxTier.or,
+      "Vingt sorts ! La guilde des mages vous propose un contrat. Ils paient en paillettes."),
+  AchievementDef('spellbook', 'Grimoire bien rempli', 'Connaître 5 sorts en même temps.', null,
+      "Cinq sorts en tête. Vous ne vous souvenez plus de votre code de carte bleue, mais ça, si.",
+      item: 'mana_ring'),
+  AchievementDef('magic_lvl', 'Apprenti sorcier', 'Monter la magie au niveau 4.', null,
+      "Niveau 4 en magie. Vos sorts coûtent moins cher. Votre dignité, elle, n'a pas de prix (elle est à zéro).",
+      gold: 30),
+  // ------------------------------------------------------------ Artisanat
+  AchievementDef('forge5', 'Chef-d\'œuvre', 'Améliorer un équipement jusqu\'à +5.', BoxTier.or,
+      "+5 ! À ce stade, ce n'est plus un objet, c'est une relique. Avec du scotch."),
+  AchievementDef('forge_lvl', 'Marteau d\'or', 'Monter la forge au niveau 4.', null,
+      "Niveau 4 à la forge. Vos voisins de plateau portent des bouchons d'oreilles.",
+      item: 'frying_pan'),
+  AchievementDef('alchemy_lvl', 'Chimiste amateur', "Monter l'alchimie au niveau 4.", null,
+      "Niveau 4 en alchimie. Vos potions soignent mieux. Et elles ne fument presque plus.",
+      item: 'herbal_tea'),
+  AchievementDef('tinker_lvl', 'MacGyver du pauvre', 'Monter le bricolage au niveau 4.', null,
+      "Un trombone, un élastique, une chaussette : vous pouvez tout faire. Sauf un vrai métier.",
+      item: 'squeaky_duck'),
+  AchievementDef('junk_collector', 'Brocanteur', 'Récupérer 40 composants dans une run.', null,
+      "Quarante pièces de bric-à-brac ! Votre bourse fait un bruit de vide-grenier à chaque pas.",
+      gold: 40),
+  AchievementDef('crafted20', 'Usine à lui tout seul', "Fabriquer 20 choses dans une run.", BoxTier.or,
+      "Vingt créations ! L'atelier vous propose un CDI. Vous refusez : vous êtes dans un donjon."),
+  // ------------------------------------------------------------ Butin
+  AchievementDef('suffix', 'Objet de caractère', 'Équiper un objet à suffixe.', null,
+      "« ...du lundi matin », « ...de la tata » : vos objets ont désormais une personnalité. Pas toujours bonne.",
+      gold: 25),
+  AchievementDef('legendary', 'Légende vivante', 'Équiper un objet légendaire.', null,
+      "Un objet légendaire ! Le public retient son souffle. Les monstres aussi, mais eux c'est la peur.",
+      hype: 25),
+  AchievementDef('lotto', 'Le gros lot', 'Gagner le jackpot au ticket à gratter.', BoxTier.or,
+      "JACKPOT ! Les chances étaient d'une sur vingt. Notre service juridique enquête.",
+      secret: true),
+  AchievementDef('birthday', 'Joyeux non-anniversaire', "Manger le gâteau d'anniversaire.", null,
+      "Tout le monde a chanté. Faux. Très faux. Mais vous avez mangé tout le gâteau.",
+      item: 'donut', secret: true),
+  AchievementDef('rich300', 'Exilé fiscal de luxe', 'Posséder 300 pièces.', null,
+      "Trois cents pièces ! Le fisc du donjon a ouvert un dossier à votre nom.",
+      item: 'plastic_crown'),
+  AchievementDef('teetotal', 'Sobre comme un chameau', "Atteindre l'étage 6 sans rien boire ni manger.", BoxTier.or,
+      "Six étages sans boire ni manger. Votre médecin est horrifié. Votre public, impressionné."),
+  // ------------------------------------------------------------ Exploration
+  AchievementDef('naturalist', 'Naturaliste', 'Croiser 15 espèces de monstres dans une run.', null,
+      "Quinze espèces ! Vous remplissez le bestiaire plus vite qu'un stagiaire du muséum.",
+      item: 'oracle_duck'),
+  AchievementDef('zoologist', 'Zoologiste de l\'extrême', 'Croiser 30 espèces de monstres dans une run.',
+      BoxTier.legendaire, "Trente espèces ! Un documentaire animalier vous attend. Narration par MAESTRO, évidemment."),
+  AchievementDef('level8', 'Vétéran du direct', 'Atteindre le niveau 8.', null,
+      "Niveau 8 ! Vous êtes plus expérimenté que la moitié de l'équipe de production.",
+      gold: 60),
+  AchievementDef('floor10', 'Abysses télévisuelles', "Atteindre l'étage 10.", BoxTier.or,
+      "Étage 10. Ici, même le Wi-Fi a peur. Le public ne vous voit plus qu'en basse définition."),
+  // ------------------------------------------------------------ Évolutions
+  AchievementDef('evolved', 'Mutation contractuelle', 'Évoluer pour la première fois.', null,
+      "Vous avez changé de forme ! Notre service RH met à jour votre badge. Il n'y a pas la case « gelée ».",
+      hype: 15),
+  AchievementDef('evo_thor', 'Marteau de remplacement', 'Devenir Homme-Thor.', null,
+      "Le vrai est en congé. Personne ne verra la différence. Sauf les éclairs, qui sont plus petits.", gold: 30),
+  AchievementDef('evo_angel', 'Auréole en kit', "Devenir Ange de la régie.", null,
+      "Vos ailes sont fixées avec quatre vis. Il en manquait une. Volez prudemment.", gold: 30),
+  AchievementDef('evo_tiefling', 'Petit diable', 'Devenir Mini-tiefling.', null,
+      "Petites cornes, grande ambition. L'Enfer vous envoie une carte de fidélité.", gold: 30),
+  AchievementDef('evo_alchemist', 'Sang à 40 % potion', 'Devenir Alchimiste instable.', null,
+      "Vous tintez quand vous marchez. C'est normal. C'est le contenu de votre estomac.", gold: 30),
+  AchievementDef('evo_smith', 'Bras de fer', 'Devenir Forgeron du dimanche.', null,
+      "Le dimanche, vous forgez. Le lundi aussi. Vous n'avez plus de jours de repos.", gold: 30),
+  AchievementDef('evo_mage', 'Transition en fondu', 'Devenir Mage de PowerPoint.', null,
+      "Vos sorts ont des transitions en étoile. C'est puissant. C'est surtout ringard.", gold: 30),
+  AchievementDef('evo_slime', 'Tremblotant', 'Devenir Homme-gelée.', null,
+      "Vous êtes translucide. On voit votre déjeuner. C'était un rat.", gold: 30),
+  AchievementDef('evo_ratman', 'Carte du syndicat', 'Devenir Rat-garou syndiqué.', null,
+      "Cotisation : un fromage par mois. Avantages : aucun rat ne vous mordra plus. En principe.", gold: 30),
+  AchievementDef('evo_star', 'Égo surdimensionné', 'Devenir Star du direct.', null,
+      "MAESTRO n'est pas jaloux. MAESTRO va très bien. MAESTRO a juste besoin d'une minute.", gold: 30),
+  AchievementDef('evo_cyborg', 'Une vis en trop', 'Devenir Cyborg de bricolage.', null,
+      "Vous bipez au portique de sécurité. Et quand vous éternuez. Surtout quand vous éternuez.", gold: 30),
+  AchievementDef('evo_ghost', 'Transparent', 'Devenir Fantôme en CDD.', null,
+      "Personne ne vous remarque. Comme avant, en fait. Mais maintenant c'est un super-pouvoir.", gold: 30),
+  AchievementDef('evo_cartknight', 'Chevalier des soldes', 'Devenir Chevalier du caddie.', null,
+      "Votre destrier a une roue voilée. Il tourne à gauche. Toujours. Vous aussi, désormais.", gold: 30),
+  AchievementDef('evo_elf', 'Oreilles pointues', 'Devenir Elfe de banlieue.', null,
+      "Les elfes de la forêt vous snobent. Ceux du parc vous ont offert un survêtement.", gold: 30),
+  AchievementDef('evo_gnome', 'Céramique et fierté', 'Devenir Nain de jardin.', null,
+      "Personne ne comprend pourquoi. Le public a voté. La démocratie a parlé. Elle a parlé bizarrement.",
+      gold: 30, secret: true),
+  AchievementDef('evo_sandwich', 'Panneau publicitaire', 'Devenir Homme-sandwich.', null,
+      "Vous êtes un panneau. Littéralement. Les sponsors louent votre dos à la semaine.", gold: 30),
+  AchievementDef('evo_vampire', 'Stage non rémunéré', 'Devenir Vampire stagiaire.', null,
+      "Nourri, logé dans un cercueil, payé en expérience. Comme tous les stages.", gold: 30),
 ];
 
 AchievementDef achievementById(String id) => achievementDefs.firstWhere((a) => a.id == id);

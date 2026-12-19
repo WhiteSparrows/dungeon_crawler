@@ -8,6 +8,7 @@ import '../render/sprite_atlas.dart';
 import '../theme.dart';
 import '../tutorial.dart';
 import 'achievements_screen.dart';
+import 'bestiary_screen.dart';
 import 'game_screen.dart';
 import 'hub_screen.dart';
 import 'settings_screen.dart';
@@ -235,8 +236,27 @@ class TitleScreen extends StatelessWidget {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    _MenuButton(
+                      onTap: () => BestiaryScreen.show(
+                        context,
+                        BestiaryKnowledge(seen: p.seenMonsters, kills: p.monsterKills, traits: p.monsterTraits),
+                        atlas,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.menu_book, color: Color(0xFF8BE58B), size: 22),
+                          const SizedBox(width: 8),
+                          Text('BESTIAIRE', style: pixel(7, color: Palette.text)),
+                          const SizedBox(width: 8),
+                          Text('${p.seenMonsters.length} fiches',
+                              style: const TextStyle(color: Color(0xFF8BE58B), fontSize: 11)),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 26),
-                    Center(child: Text('Sprites : Kenney.nl (CC0)', style: pixel(7, color: Palette.muted))),
+                    Center(child: Text('Sprites : Kenney.nl (CC0) + fait maison', style: pixel(7, color: Palette.muted))),
                   ],
                 ),
               ),

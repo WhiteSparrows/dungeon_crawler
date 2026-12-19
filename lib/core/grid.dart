@@ -52,10 +52,11 @@ enum Dir {
   }
 }
 
-enum Tile { wall, floor, stairsDown }
+/// [obstacle] : meuble (bloque le passage, pas la vue). [water] : eau croupie, idem.
+enum Tile { wall, floor, stairsDown, obstacle, water }
 
 extension TileProps on Tile {
-  bool get walkable => this != Tile.wall;
+  bool get walkable => this == Tile.floor || this == Tile.stairsDown;
   bool get blocksSight => this == Tile.wall;
 }
 

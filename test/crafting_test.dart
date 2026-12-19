@@ -1,4 +1,5 @@
 import 'package:donjon_en_direct/content/crafting.dart';
+import 'package:donjon_en_direct/content/mastery.dart';
 import 'package:donjon_en_direct/content/items.dart';
 import 'package:donjon_en_direct/content/monsters.dart';
 import 'package:donjon_en_direct/core/entities.dart';
@@ -57,9 +58,13 @@ void main() {
     test('sans composants : refusé, aucun tour', () {
       final g = _calm(4);
       final t = g.turn;
-      final ev = g.act(const CraftAction('r_bomb'));
+      final ev = g.act(const CraftAction('r_sauce'));
       expect(g.turn, t);
       expect(ev.whereType<MessageEvent>().single.text, contains('manque'));
+      // Recette d'une branche pas assez avancée : refusée aussi.
+      final ev2 = g.act(const CraftAction('r_bomb'));
+      expect(g.turn, t);
+      expect(ev2.whereType<MessageEvent>().single.text, contains('niveau 1 requis'));
     });
 
     test('cailloux : 1 ferraille donne 8 cailloux, en un tour', () {
@@ -76,6 +81,7 @@ void main() {
       final g = _calm(6);
       g.materials[Component.powder] = 2;
       g.materials[Component.scrap] = 1;
+      g.masteryXp[Mastery.alchemy] = masteryThresholds[1];
       g.act(const CraftAction('r_bomb'));
       expect(g.inventory.any((i) => i.def.id == 'bomb'), isTrue);
     });

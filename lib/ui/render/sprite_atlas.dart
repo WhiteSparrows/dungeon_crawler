@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+import '../../content/pixel_art.dart';
 
 /// Planche de sprites 16x16 (Kenney Tiny Dungeon, 12 colonnes).
 class SpriteAtlas {
@@ -16,7 +19,13 @@ class SpriteAtlas {
     final data = await rootBundle.load('assets/sprites/tiny_dungeon.png');
     final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
     final frame = await codec.getNextFrame();
-    return SpriteAtlas(frame.image);
+    final kenney = frame.image;
+    // Les sprites maison (monstres, objets, décors) sont ajoutés sous la planche Kenney.
+    final bytes = await kenney.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+    final baked = bakeSheet(bytes!.buffer.asUint8List(), kenney.width, kenney.height);
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(baked.rgba, baked.width, baked.height, ui.PixelFormat.rgba8888, done.complete);
+    return SpriteAtlas(await done.future);
   }
 
   Rect src(int index) => Rect.fromLTWH((index % columns) * tile, (index ~/ columns) * tile, tile, tile);

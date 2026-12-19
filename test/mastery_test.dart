@@ -88,7 +88,7 @@ void main() {
 
     final r = recipeById('u_weapon');
     expect(g.recipeCost(r)[Component.scrap], 4);
-    g.masteryXp[Mastery.crafting] = masteryThresholds[4];
+    g.masteryXp[Mastery.forge] = masteryThresholds[4];
     expect(g.recipeCost(r)[Component.scrap], 3);
     g.masteryXp[Mastery.crafting] = masteryThresholds[7];
     expect(g.recipeCost(recipeById('r_bomb'))[Component.powder], 1);
